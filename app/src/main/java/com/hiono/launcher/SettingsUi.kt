@@ -1,0 +1,319 @@
+package com.hiono.launcher
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+private val Palette = listOf(
+    0xFFFFFFFFL, 0xFF000000L, 0xFF8E8E93L, 0xFFFF453AL, 0xFFFF9F0AL, 0xFFFFD60AL,
+    0xFF30D158L, 0xFF30B0C7L, 0xFF0A84FFL, 0xFFBF5AF2L, 0xFFFF2D55L, 0xFF1C1C1EL,
+)
+
+@Composable
+fun SettingsScreen(
+    cfg: Cfg, tick: Int, onCfg: (Cfg) -> Unit, onBgPicked: () -> Unit, onClearBg: () -> Unit,
+    onResetOrder: () -> Unit, onResetDock: () -> Unit, onAddWidget: () -> Unit, onClose: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { saveClockBg(ctx, uri) }
+                if (ok) onBgPicked()
+            }
+        }
+    }
+    var defTick by remember { mutableIntStateOf(0) }
+    val roleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { defTick++ }
+    val isDef = remember(tick, defTick) { isDefaultLauncher(ctx) }
+    val hasBg = remember(cfg.clockStyle, tick, defTick) { clockBgFile(ctx).exists() }
+
+    Box(
+        Modifier.fillMaxSize().liquidScrim(0.12f)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+    ) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars)) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Pengaturan", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Hiono Launcher · by devnsepele", color = Color.White.copy(.65f), fontSize = 12.sp)
+                }
+                Box(
+                    Modifier.height(36.dp).popupGlass(RoundedCornerShape(18.dp), 0.6f).clickable { onClose() }
+                        .padding(horizontal = 18.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text("Selesai", color = Color.White, fontSize = 14.sp) }
+            }
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Section("Launcher default") {
+                    ActionRow(
+                        "Atur sebagai launcher default",
+                        if (isDef) "Hiono sudah jadi launcher default" else "Belum default. Ketuk untuk mengatur",
+                    ) {
+                        val ri = defaultLauncherRoleIntent(ctx)
+                        if (ri != null) roleLauncher.launch(ri) else openDefaultLauncherSettings(ctx)
+                    }
+                }
+                Section("Mode tampilan") {
+                    ChipsRow("Mode", listOf("Standar" to "standard", "Drawer" to "drawer"), cfg.mode) {
+                        onCfg(cfg.copy(mode = it))
+                    }
+                }
+                Section("Widget") {
+                    ActionRow("Tambah widget", "Widget Hiono atau widget bawaan HP") { onAddWidget() }
+                    Text(
+                        "Geser layar utama ke kanan untuk membuka halaman widget. Tahan layar atau ketuk Edit untuk " +
+                            "memindah, mengubah ukuran, atau menghapus widget.",
+                        color = Color.White.copy(.6f), fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
+                Section("Jam dan banner") {
+                    ChipsRow(
+                        "Latar jam",
+                        listOf("Kaca" to "glass", "Warna" to "color", "Banner" to "image", "Tanpa" to "none"),
+                        cfg.clockStyle,
+                    ) { onCfg(cfg.copy(clockStyle = it)) }
+                    if (cfg.clockStyle == "color") {
+                        ColorRow("Warna latar", cfg.clockColor) { onCfg(cfg.copy(clockColor = it)) }
+                        SliderRow("Transparansi latar", cfg.clockAlpha * 100f, 5f..100f, { "${it.roundToInt()}%" }) {
+                            onCfg(cfg.copy(clockAlpha = it / 100f))
+                        }
+                    }
+                    if (cfg.clockStyle == "image") {
+                        ActionRow(
+                            "Pilih gambar banner",
+                            if (hasBg) "Ganti gambar dari galeri" else "Ambil dari galeri",
+                        ) { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                        if (hasBg) ActionRow("Hapus gambar banner", "Kembali ke latar kaca") { onClearBg() }
+                        SliderRow("Gelapkan gambar", cfg.clockDim * 100f, 0f..70f, { "${it.roundToInt()}%" }) {
+                            onCfg(cfg.copy(clockDim = it / 100f))
+                        }
+                    }
+                    SliderRow("Tinggi banner", cfg.clockHeight.toFloat(), 110f..260f, { "${it.roundToInt()}" }) {
+                        onCfg(cfg.copy(clockHeight = it.roundToInt()))
+                    }
+                    SliderRow("Sudut membulat", cfg.clockRadius.toFloat(), 0f..48f, { "${it.roundToInt()}" }) {
+                        onCfg(cfg.copy(clockRadius = it.roundToInt()))
+                    }
+                    ColorRow("Warna teks jam", cfg.clockTextColor) { onCfg(cfg.copy(clockTextColor = it)) }
+                    SliderRow("Ukuran jam", cfg.clockSize.toFloat(), 36f..96f, { "${it.roundToInt()}" }) {
+                        onCfg(cfg.copy(clockSize = it.roundToInt()))
+                    }
+                    ChipsRow(
+                        "Rata teks", listOf("Kiri" to "start", "Tengah" to "center", "Kanan" to "end"), cfg.clockAlign,
+                    ) { onCfg(cfg.copy(clockAlign = it)) }
+                    ChipsRow(
+                        "Posisi teks", listOf("Atas" to "top", "Tengah" to "center", "Bawah" to "bottom"),
+                        cfg.clockVAlign,
+                    ) { onCfg(cfg.copy(clockVAlign = it)) }
+                    SwitchRow("Tampilkan tanggal", cfg.showDate) { onCfg(cfg.copy(showDate = it)) }
+                    SwitchRow("Format 24 jam", cfg.clock24) { onCfg(cfg.copy(clock24 = it)) }
+                }
+                Section("Grid aplikasi") {
+                    ChipsRow("Kolom", listOf(3, 4, 5, 6).map { "$it" to it }, cfg.cols) { onCfg(cfg.copy(cols = it)) }
+                    ChipsRow("Baris per halaman", listOf(4, 5, 6, 7).map { "$it" to it }, cfg.rows) {
+                        onCfg(cfg.copy(rows = it))
+                    }
+                    SliderRow("Ukuran ikon", cfg.iconSize.toFloat(), 44f..72f, { "${it.roundToInt()}" }) {
+                        onCfg(cfg.copy(iconSize = it.roundToInt()))
+                    }
+                    SwitchRow("Tampilkan nama aplikasi", cfg.showLabel) { onCfg(cfg.copy(showLabel = it)) }
+                }
+                Section("Dock") {
+                    SwitchRow("Tampilkan dock", cfg.showDock) { onCfg(cfg.copy(showDock = it)) }
+                    ChipsRow("Jumlah ikon dock", listOf(3, 4, 5).map { "$it" to it }, cfg.dockMax) {
+                        onCfg(cfg.copy(dockMax = it))
+                    }
+                    SliderRow("Ukuran ikon dock", cfg.dockIcon.toFloat(), 44f..62f, { "${it.roundToInt()}" }) {
+                        onCfg(cfg.copy(dockIcon = it.roundToInt()))
+                    }
+                    SliderRow("Transparansi dock", cfg.dockAlpha * 100f, 5f..50f, { "${it.roundToInt()}%" }) {
+                        onCfg(cfg.copy(dockAlpha = it / 100f))
+                    }
+                }
+                Section("Susunan") {
+                    ActionRow("Atur ulang susunan ikon", "Kembali urut abjad") { onResetOrder() }
+                    ActionRow("Atur ulang dock", "Kembali ke bawaan") { onResetDock() }
+                }
+                Section("Tentang") {
+                    Text(
+                        "Hiono Launcher 1.2", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                    )
+                    Text(
+                        "by devnsepele", color = Color.White.copy(.7f), fontSize = 14.sp,
+                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 14.dp),
+                    )
+                }
+                Spacer(Modifier.height(28.dp))
+            }
+        }
+    }
+}
+
+@Composable
+fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column {
+        Text(
+            title.uppercase(), color = Color.White.copy(.6f), fontSize = 12.sp,
+            modifier = Modifier.padding(start = 12.dp, bottom = 6.dp),
+        )
+        Column(
+            Modifier.fillMaxWidth().popupGlass(RoundedCornerShape(22.dp), 0.55f).padding(vertical = 6.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+fun <T> ChipsRow(title: String, options: List<Pair<String, T>>, selected: T, onSelect: (T) -> Unit) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(title, color = Color.White, fontSize = 15.sp)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { (label, v) ->
+                val sel = v == selected
+                Box(
+                    Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(18.dp))
+                        .background(if (sel) Color.White.copy(.92f) else Color.White.copy(.14f))
+                        .clickable { onSelect(v) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(label, color = if (sel) Color.Black else Color.White, fontSize = 13.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ColorRow(title: String, selected: Long, onSelect: (Long) -> Unit) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(title, color = Color.White, fontSize = 15.sp)
+        Spacer(Modifier.height(10.dp))
+        Palette.chunked(6).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(bottom = 10.dp)) {
+                row.forEach { c ->
+                    val sel = c == selected
+                    Box(
+                        Modifier.size(34.dp).clip(CircleShape).background(Color(c))
+                            .border(
+                                if (sel) 2.5.dp else 0.8.dp,
+                                if (sel) Color.White else Color.White.copy(.35f), CircleShape,
+                            )
+                            .clickable { onSelect(c) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SliderRow(
+    title: String, value: Float, range: ClosedFloatingPointRange<Float>,
+    fmt: (Float) -> String, onCommit: (Float) -> Unit,
+) {
+    var v by remember(value) { mutableFloatStateOf(value) }
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Text(fmt(v), color = Color.White.copy(.7f), fontSize = 14.sp)
+        }
+        Slider(
+            value = v, onValueChange = { v = it }, valueRange = range,
+            onValueChangeFinished = { onCommit(v) },
+            colors = SliderDefaults.colors(
+                thumbColor = Color.White, activeTrackColor = Color.White,
+                inactiveTrackColor = Color.White.copy(.28f),
+            ),
+        )
+    }
+}
+
+@Composable
+fun SwitchRow(title: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Switch(
+            checked = checked, onCheckedChange = onChecked,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White, checkedTrackColor = Color(0xFF34C759),
+                uncheckedThumbColor = Color.White, uncheckedTrackColor = Color.White.copy(.25f),
+                uncheckedBorderColor = Color.Transparent,
+            ),
+        )
+    }
+}
+
+@Composable
+fun ActionRow(title: String, sub: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontSize = 15.sp)
+            Text(sub, color = Color.White.copy(.65f), fontSize = 12.sp)
+        }
+        Text("›", color = Color.White.copy(.6f), fontSize = 22.sp)
+    }
+}

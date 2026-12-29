@@ -1,0 +1,1018 @@
+package com.hiono.launcher
+
+import android.app.Activity
+import android.app.ActivityManager
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.BitmapFactory
+import android.graphics.Outline
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.os.StatFs
+import android.view.View
+import android.view.ViewOutlineProvider
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.UUID
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/** kind: "sys" (widget bawaan HP / aplikasi) | "clock" | "analog" | "date" | "battery" | "storage" | "todo" | "photo" | "note". Ukuran & posisi dalam dp. */
+data class WidgetItem(
+    val uid: String,
+    val kind: String,
+    val appWidgetId: Int = -1,
+    val x: Float = 0f,
+    val y: Float = 0f,
+    val w: Float = 160f,
+    val h: Float = 120f,
+    val text: String = "",
+    val color: Long = 0xFFFFFFFFL,
+    val bgAlpha: Float = 0.45f,
+)
+
+fun encodeWidgets(l: List<WidgetItem>): String {
+    val arr = JSONArray()
+    l.forEach {
+        arr.put(
+            JSONObject()
+                .put("uid", it.uid).put("kind", it.kind).put("id", it.appWidgetId)
+                .put("x", it.x.toDouble()).put("y", it.y.toDouble())
+                .put("w", it.w.toDouble()).put("h", it.h.toDouble())
+                .put("text", it.text).put("color", it.color).put("bg", it.bgAlpha.toDouble())
+        )
+    }
+    return arr.toString()
+}
+
+fun decodeWidgets(s: String): List<WidgetItem> {
+    val arr = JSONArray(s)
+    return (0 until arr.length()).map { n ->
+        val o = arr.getJSONObject(n)
+        WidgetItem(
+            uid = o.getString("uid"), kind = o.getString("kind"), appWidgetId = o.optInt("id", -1),
+            x = o.optDouble("x", 0.0).toFloat(), y = o.optDouble("y", 0.0).toFloat(),
+            w = o.optDouble("w", 160.0).toFloat(), h = o.optDouble("h", 120.0).toFloat(),
+            text = o.optString("text", ""), color = o.optLong("color", 0xFFFFFFFFL),
+            bgAlpha = o.optDouble("bg", 0.45).toFloat(),
+        )
+    }
+}
+
+/** Mengurus AppWidgetHost (widget bawaan HP) + daftar widget yang ditempatkan di halaman widget. */
+class WidgetController(private val activity: Activity, private val prefs: Prefs) {
+    val manager: AppWidgetManager = AppWidgetManager.getInstance(activity)
+    val host = AppWidgetHost(activity, HOST_ID)
+
+    var items by mutableStateOf(prefs.widgets())
+        private set
+
+    private var pendingId = -1
+    private var pendingInfo: AppWidgetProviderInfo? = null
+
+    init {
+        // pulihkan proses "tambah widget" yang terputus (mis. aplikasi dimatikan sistem saat layar izin/konfigurasi terbuka)
+        prefs.pendingWidget()?.let { (id, comp) ->
+            pendingId = id
+            pendingInfo = runCatching {
+                manager.installedProviders.firstOrNull { it.provider.flattenToString() == comp }
+            }.getOrNull()
+        }
+    }
+
+    fun start() { runCatching { host.startListening() } }
+    fun stop() { runCatching { host.stopListening() } }
+
+    fun providers(): List<AppWidgetProviderInfo> = runCatching {
+        manager.installedProviders.filter {
+            (it.widgetCategory and AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN) != 0
+        }
+    }.getOrDefault(emptyList())
+
+    private fun toast(msg: String) {
+        runCatching { Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun save(l: List<WidgetItem>) {
+        items = l
+        prefs.setWidgets(l)
+    }
+
+    private fun nextY(): Float = (items.maxOfOrNull { it.y + it.h } ?: -12f) + 12f
+
+    fun update(i: WidgetItem) = save(items.map { if (it.uid == i.uid) i else it })
+
+    /** Ubah isi teks widget (catatan / tugas / foto) tanpa menimpa gaya terbaru. */
+    fun setText(uid: String, text: String) {
+        if (items.none { it.uid == uid && it.text != text }) return
+        save(items.map { if (it.uid == uid) it.copy(text = text) else it })
+    }
+
+    fun remove(i: WidgetItem) {
+        if (i.kind == "sys" && i.appWidgetId >= 0) runCatching { host.deleteAppWidgetId(i.appWidgetId) }
+        if (i.kind == "photo") runCatching { widgetPhotoFile(activity, i.uid).delete() }
+        save(items.filter { it.uid != i.uid })
+    }
+
+    fun addCustom(kind: String) {
+        val (w, h) = when (kind) {
+            "clock" -> 220f to 120f
+            "analog" -> 170f to 170f
+            "date" -> 130f to 130f
+            "battery" -> 170f to 90f
+            "storage" -> 200f to 130f
+            "todo" -> 230f to 210f
+            "photo" -> 200f to 200f
+            else -> 230f to 150f
+        }
+        save(items + WidgetItem(UUID.randomUUID().toString(), kind, -1, 0f, nextY(), w, h))
+    }
+
+    private fun setPending(id: Int, info: AppWidgetProviderInfo?) {
+        pendingId = id
+        pendingInfo = info
+        if (id >= 0 && info != null) prefs.setPendingWidget(id, info.provider.flattenToString())
+        else prefs.clearPendingWidget()
+    }
+
+    /** Alur resmi: alokasi id -> bind (minta izin bila perlu) -> konfigurasi (bila ada) -> tempatkan. */
+    fun startAddSystem(info: AppWidgetProviderInfo) {
+        cancelPending()
+        val id = runCatching { host.allocateAppWidgetId() }.getOrDefault(-1)
+        if (id < 0) {
+            toast("Widget ini tidak bisa ditambahkan")
+            return
+        }
+        setPending(id, info)
+        val allowed = runCatching { manager.bindAppWidgetIdIfAllowed(id, info.provider) }.getOrDefault(false)
+        if (allowed) {
+            configureOrFinish(id, info)
+        } else {
+            val i = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+            val ok = runCatching { activity.startActivityForResult(i, REQ_BIND) }.isSuccess
+            if (!ok) {
+                cancelPending()
+                toast("Layar izin widget tidak bisa dibuka")
+            }
+        }
+    }
+
+    /** true bila hasilnya milik widget. */
+    fun handleResult(requestCode: Int, resultCode: Int): Boolean {
+        if (requestCode == REQ_RECONFIG) return true
+        if (requestCode != REQ_BIND && requestCode != REQ_CONFIG) return false
+        val id = pendingId
+        val info = pendingInfo
+        if (id < 0) return true
+        if (info == null) {
+            cancelPending()
+            return true
+        }
+        if (resultCode != Activity.RESULT_OK) {
+            cancelPending()
+            return true
+        }
+        if (requestCode == REQ_BIND) configureOrFinish(id, info) else finishAdd(id, info)
+        return true
+    }
+
+    private fun configureOrFinish(id: Int, info: AppWidgetProviderInfo) {
+        if (info.configure != null) {
+            val ok = runCatching {
+                host.startAppWidgetConfigureActivityForResult(activity, id, 0, REQ_CONFIG, null)
+            }.isSuccess
+            if (!ok) finishAdd(id, info)
+        } else {
+            finishAdd(id, info)
+        }
+    }
+
+    private fun finishAdd(id: Int, info: AppWidgetProviderInfo) {
+        val d = activity.resources.displayMetrics.density
+        val w = (info.minWidth / d).coerceIn(120f, 360f)
+        val h = (info.minHeight / d).coerceIn(90f, 420f)
+        setPending(-1, null)
+        save(items + WidgetItem(UUID.randomUUID().toString(), "sys", id, 0f, nextY(), w, h))
+    }
+
+    private fun cancelPending() {
+        if (pendingId >= 0) runCatching { host.deleteAppWidgetId(pendingId) }
+        setPending(-1, null)
+    }
+
+    /** Widget sistem yang mendukung "konfigurasi ulang" (Android 9+). */
+    fun canReconfigure(item: WidgetItem): Boolean {
+        if (item.kind != "sys" || Build.VERSION.SDK_INT < 28) return false
+        val info = runCatching { manager.getAppWidgetInfo(item.appWidgetId) }.getOrNull() ?: return false
+        return info.configure != null &&
+            (info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE) != 0
+    }
+
+    fun reconfigure(item: WidgetItem) {
+        val ok = runCatching {
+            host.startAppWidgetConfigureActivityForResult(activity, item.appWidgetId, 0, REQ_RECONFIG, null)
+        }.isSuccess
+        if (!ok) toast("Widget ini tidak bisa dikonfigurasi ulang")
+    }
+
+    companion object {
+        const val HOST_ID = 4242
+        const val REQ_BIND = 7001
+        const val REQ_CONFIG = 7002
+        const val REQ_RECONFIG = 7003
+    }
+}
+
+private val FMT_DATE = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault())
+private val FMT_DAY = DateTimeFormatter.ofPattern("EEEE", Locale.getDefault())
+private val FMT_NUM = DateTimeFormatter.ofPattern("d")
+private val FMT_MONTH = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
+private val FMT_24 = DateTimeFormatter.ofPattern("HH:mm")
+
+// ---------------------------------------------------------------- halaman widget
+
+@Composable
+fun WidgetPage(
+    ctl: WidgetController, edit: Boolean, setEdit: (Boolean) -> Unit,
+    onAdd: () -> Unit, onStyle: (WidgetItem) -> Unit, modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onLongPress = { setEdit(true) }) },
+    ) {
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text2("Widget", Modifier.weight(1f), 24, FontWeight.SemiBold)
+            Pill("＋ Tambah", onAdd)
+            Spacer(Modifier.width(8.dp))
+            Pill(if (edit) "Selesai" else "Edit") { setEdit(!edit) }
+        }
+        BoxWithConstraints(Modifier.fillMaxSize().padding(top = 52.dp)) {
+            val aw = maxWidth.value
+            val ah = maxHeight.value
+            // Halaman bisa digulir ke bawah, jadi widget ke-3, ke-4, dst. tetap terjangkau.
+            val scroll = rememberScrollState()
+            var prevCount by remember { mutableIntStateOf(ctl.items.size) }
+            LaunchedEffect(ctl.items.size) {
+                if (ctl.items.size > prevCount) {
+                    delay(220)
+                    scroll.animateScrollTo(scroll.maxValue)
+                }
+                prevCount = ctl.items.size
+            }
+            val contentH = maxOf(ah, (ctl.items.maxOfOrNull { it.y + it.h } ?: 0f) + 96f)
+            Box(Modifier.fillMaxSize().verticalScroll(scroll)) {
+                Box(Modifier.fillMaxWidth().height(contentH.dp)) {
+                    ctl.items.forEach { wi -> key(wi.uid) { WidgetFrame(wi, aw, ah, edit, ctl, onStyle) } }
+                }
+            }
+            if (ctl.items.isEmpty()) {
+                Text2(
+                    "Belum ada widget.\nKetuk ＋ Tambah untuk memasang widget Hiono (jam, tugas, foto, dll.) atau widget bawaan HP. " +
+                        "Tahan layar lalu geser untuk memindah, ubah ukuran, atau hapus.",
+                    Modifier.align(Alignment.Center).padding(horizontal = 28.dp), 14, FontWeight.Normal,
+                    Color.White.copy(.7f), TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Text2(
+    s: String, modifier: Modifier = Modifier, size: Int = 15, weight: FontWeight = FontWeight.Normal,
+    color: Color = Color.White, align: TextAlign? = null,
+) {
+    androidx.compose.material3.Text(
+        s, modifier = modifier, color = color, fontSize = size.sp, fontWeight = weight, textAlign = align,
+    )
+}
+
+@Composable
+private fun Pill(label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.height(34.dp).glass(RoundedCornerShape(17.dp)).clickable { onClick() }.padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text2(label, size = 13) }
+}
+
+@Composable
+private fun WidgetFrame(
+    item: WidgetItem, areaW: Float, areaH: Float, edit: Boolean,
+    ctl: WidgetController, onStyle: (WidgetItem) -> Unit,
+) {
+    val dens = LocalDensity.current.density
+    var live by remember(item) { mutableStateOf(item) }
+    val shape = RoundedCornerShape(22.dp)
+    val canCfg = remember(item.appWidgetId) { item.kind == "sys" && ctl.canReconfigure(item) }
+    val w = live.w.coerceIn(90f, maxOf(areaW, 90f))
+    val h = live.h.coerceIn(64f, 900f)
+    val x = live.x.coerceIn(0f, maxOf(areaW - w, 0f))
+    val y = live.y.coerceIn(0f, 4000f)
+
+    Box(
+        Modifier.offset { IntOffset((x * dens).roundToInt(), (y * dens).roundToInt()) }.size(w.dp, h.dp)
+    ) {
+        WidgetContent(live.copy(w = w, h = h), ctl)
+        if (edit) {
+            Box(
+                Modifier.matchParentSize().clip(shape)
+                    .background(Color.Black.copy(.22f))
+                    .border(1.5.dp, Color.White.copy(.85f), shape)
+                    .pointerInput(item.uid) {
+                        detectDragGestures(
+                            onDragEnd = { ctl.update(live) },
+                            onDragCancel = { ctl.update(live) },
+                        ) { change, drag ->
+                            change.consume()
+                            live = live.copy(
+                                x = (live.x + drag.x / dens).coerceIn(0f, maxOf(areaW - live.w, 0f)),
+                                y = (live.y + drag.y / dens).coerceAtLeast(0f),
+                            )
+                        }
+                    }
+            )
+            // hapus
+            Box(
+                Modifier.align(Alignment.TopStart).padding(6.dp).size(28.dp).clip(CircleShape)
+                    .background(Color(0xFFFF453A)).clickable { ctl.remove(item) },
+                contentAlignment = Alignment.Center,
+            ) { Text2("✕", size = 13, weight = FontWeight.Bold) }
+            // konfigurasi ulang widget sistem (bila didukung)
+            if (canCfg) {
+                Box(
+                    Modifier.align(Alignment.BottomStart).padding(6.dp).size(30.dp).clip(CircleShape)
+                        .background(Color.White.copy(.92f)).clickable { ctl.reconfigure(item) },
+                    contentAlignment = Alignment.Center,
+                ) { Text2("⚙", size = 15, color = Color.Black) }
+            }
+            // ganti foto (widget Foto)
+            if (item.kind == "photo") {
+                val pick = rememberPhotoPicker(item, ctl)
+                Box(
+                    Modifier.align(Alignment.BottomStart).padding(6.dp).size(30.dp).clip(CircleShape)
+                        .background(Color.White.copy(.92f)).clickable { pick() },
+                    contentAlignment = Alignment.Center,
+                ) { Text2("🖼", size = 14, color = Color.Black) }
+            }
+            // gaya (widget Hiono, kecuali Foto)
+            if (item.kind != "sys" && item.kind != "photo") {
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(6.dp).size(28.dp).clip(CircleShape)
+                        .background(Color.White.copy(.92f)).clickable { onStyle(live) },
+                    contentAlignment = Alignment.Center,
+                ) { Text2("✎", size = 14, color = Color.Black) }
+            }
+            // ubah ukuran
+            Box(
+                Modifier.align(Alignment.BottomEnd).padding(6.dp).size(30.dp).clip(CircleShape)
+                    .background(Color.White.copy(.92f))
+                    .pointerInput(item.uid) {
+                        detectDragGestures(
+                            onDragEnd = { ctl.update(live) },
+                            onDragCancel = { ctl.update(live) },
+                        ) { change, drag ->
+                            change.consume()
+                            live = live.copy(
+                                w = (live.w + drag.x / dens).coerceIn(90f, maxOf(areaW - live.x, 90f)),
+                                h = (live.h + drag.y / dens).coerceIn(64f, 900f),
+                            )
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) { Text2("↘", size = 15, color = Color.Black, weight = FontWeight.Bold) }
+        }
+    }
+}
+
+@Composable
+private fun WidgetContent(item: WidgetItem, ctl: WidgetController) {
+    when (item.kind) {
+        "sys" -> SysWidget(item, ctl)
+        "clock" -> ClockWidget(item)
+        "analog" -> AnalogWidget(item)
+        "date" -> DateWidget(item)
+        "battery" -> BatteryWidget(item)
+        "storage" -> StorageWidget(item)
+        "todo" -> TodoWidget(item, ctl)
+        "photo" -> PhotoWidget(item, ctl)
+        else -> NoteWidget(item, ctl)
+    }
+}
+
+@Composable
+private fun CustomCard(item: WidgetItem, content: @Composable BoxScope.() -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    Box(
+        Modifier.fillMaxSize().clip(shape)
+            .background(Color(0xFF1C1C1E).copy(alpha = item.bgAlpha))
+            .background(Brush.verticalGradient(listOf(Color.White.copy(.10f), Color.White.copy(.02f))))
+            .border(0.6.dp, Brush.verticalGradient(listOf(Color.White.copy(.30f), Color.White.copy(.04f))), shape)
+            .padding(14.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun SysWidget(item: WidgetItem, ctl: WidgetController) {
+    val info = remember(item.appWidgetId) { runCatching { ctl.manager.getAppWidgetInfo(item.appWidgetId) }.getOrNull() }
+    if (info == null) {
+        CustomCard(item.copy(bgAlpha = 0.6f)) {
+            Text2(
+                "Widget tidak tersedia (aplikasinya mungkin sudah dihapus). Masuk mode Edit lalu hapus.",
+                Modifier.align(Alignment.Center), 12, color = Color.White.copy(.8f), align = TextAlign.Center,
+            )
+        }
+        return
+    }
+    val wDp = item.w.toInt()
+    val hDp = item.h.toInt()
+    val dens = LocalDensity.current.density
+    AndroidView(
+        factory = { c ->
+            ctl.host.createView(c, item.appWidgetId, info).apply {
+                setPadding(0, 0, 0, 0)
+                clipToOutline = true
+                outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(v: View, o: Outline) {
+                        o.setRoundRect(0, 0, v.width, v.height, 22f * dens)
+                    }
+                }
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
+        update = { v: AppWidgetHostView ->
+            v.updateAppWidgetSize(Bundle(), wDp, hDp, wDp, hDp)
+        },
+    )
+}
+
+@Composable
+private fun ClockWidget(item: WidgetItem) {
+    val now by produceState(LocalDateTime.now()) {
+        while (true) {
+            value = LocalDateTime.now()
+            delay(60_000L - System.currentTimeMillis() % 60_000L + 50L)
+        }
+    }
+    val c = Color(item.color)
+    CustomCard(item) {
+        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+            androidx.compose.material3.Text(
+                now.format(FMT_24), color = c, fontWeight = FontWeight.Light,
+                fontSize = (item.h * 0.40f).coerceIn(22f, 72f).sp,
+            )
+            androidx.compose.material3.Text(
+                now.format(FMT_DATE), color = c.copy(alpha = .8f), fontSize = 12.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DateWidget(item: WidgetItem) {
+    val now by produceState(LocalDateTime.now()) {
+        while (true) {
+            value = LocalDateTime.now()
+            delay(60_000L)
+        }
+    }
+    val c = Color(item.color)
+    CustomCard(item) {
+        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+            androidx.compose.material3.Text(
+                now.format(FMT_DAY).uppercase(), color = Color(0xFFFF6B6B), fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold, maxLines = 1,
+            )
+            androidx.compose.material3.Text(
+                now.format(FMT_NUM), color = c, fontWeight = FontWeight.Light,
+                fontSize = (item.h * 0.42f).coerceIn(26f, 72f).sp,
+            )
+            androidx.compose.material3.Text(
+                now.format(FMT_MONTH), color = c.copy(alpha = .75f), fontSize = 11.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BatteryWidget(item: WidgetItem) {
+    val ctx = LocalContext.current
+    val bat by produceState(Pair(0, false)) {
+        while (true) {
+            val i = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val lv = i?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val sc = (i?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100).coerceAtLeast(1)
+            val st = i?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+            val charging = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
+            value = Pair(if (lv >= 0) lv * 100 / sc else 0, charging)
+            delay(20_000L)
+        }
+    }
+    val c = Color(item.color)
+    CustomCard(item) {
+        Column(Modifier.align(Alignment.Center).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            androidx.compose.material3.Text(
+                "${bat.first}%", color = c, fontWeight = FontWeight.Light,
+                fontSize = (item.h * 0.36f).coerceIn(22f, 56f).sp,
+            )
+            Spacer(Modifier.height(6.dp))
+            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(c.copy(alpha = .22f))) {
+                Box(
+                    Modifier.fillMaxHeight().fillMaxWidth(bat.first / 100f).clip(RoundedCornerShape(4.dp))
+                        .background(if (bat.first <= 20 && !bat.second) Color(0xFFFF453A) else Color(0xFF30D158))
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            androidx.compose.material3.Text(
+                if (bat.second) "Sedang mengisi" else "Baterai", color = c.copy(alpha = .75f), fontSize = 11.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NoteWidget(item: WidgetItem, ctl: WidgetController) {
+    var t by remember(item.uid) { mutableStateOf(item.text) }
+    LaunchedEffect(t) {
+        delay(400)
+        ctl.setText(item.uid, t)
+    }
+    val c = Color(item.color)
+    CustomCard(item) {
+        BasicTextField(
+            value = t, onValueChange = { t = it },
+            textStyle = TextStyle(color = c, fontSize = 15.sp),
+            cursorBrush = SolidColor(c),
+            modifier = Modifier.fillMaxSize(),
+            decorationBox = { inner ->
+                if (t.isEmpty()) {
+                    androidx.compose.material3.Text("Ketuk untuk menulis catatan…", color = c.copy(alpha = .5f), fontSize = 15.sp)
+                }
+                inner()
+            },
+        )
+    }
+}
+
+// ---------------------------------------------------------------- widget Hiono tambahan
+
+@Composable
+private fun AnalogWidget(item: WidgetItem) {
+    val now by produceState(LocalDateTime.now()) {
+        while (true) {
+            value = LocalDateTime.now()
+            delay(1000L - System.currentTimeMillis() % 1000L + 15L)
+        }
+    }
+    val c = Color(item.color)
+    CustomCard(item) {
+        Canvas(Modifier.fillMaxSize()) {
+            val r = minOf(size.width, size.height) / 2f
+            for (i in 0 until 12) {
+                val major = i % 3 == 0
+                val a = Math.toRadians(i * 30.0 - 90.0)
+                val len = if (major) r * 0.15f else r * 0.07f
+                val dx = cos(a).toFloat()
+                val dy = sin(a).toFloat()
+                drawLine(
+                    c.copy(alpha = if (major) 0.95f else 0.45f),
+                    Offset(center.x + (r - len) * dx, center.y + (r - len) * dy),
+                    Offset(center.x + r * dx, center.y + r * dy),
+                    strokeWidth = if (major) 3.5f else 1.8f, cap = StrokeCap.Round,
+                )
+            }
+            val hourDeg = ((now.hour % 12) + now.minute / 60.0 + now.second / 3600.0) * 30.0
+            val minDeg = (now.minute + now.second / 60.0) * 6.0
+            val secDeg = now.second * 6.0
+            drawHand(hourDeg, r * 0.50f, 6f, c)
+            drawHand(minDeg, r * 0.74f, 4f, c)
+            drawHand(secDeg, r * 0.82f, 2f, Color(0xFFFF6B6B))
+            drawCircle(Color(0xFFFF6B6B), radius = 5f, center = center)
+        }
+    }
+}
+
+private fun DrawScope.drawHand(deg: Double, len: Float, width: Float, color: Color) {
+    val a = Math.toRadians(deg - 90.0)
+    drawLine(
+        color, center,
+        Offset(center.x + len * cos(a).toFloat(), center.y + len * sin(a).toFloat()),
+        strokeWidth = width, cap = StrokeCap.Round,
+    )
+}
+
+private data class MemStat(val storUsed: Long, val storTotal: Long, val ramUsed: Long, val ramTotal: Long)
+
+private fun readMem(ctx: Context): MemStat {
+    val sf = StatFs(Environment.getDataDirectory().path)
+    val total = sf.blockCountLong * sf.blockSizeLong
+    val free = sf.availableBlocksLong * sf.blockSizeLong
+    val mi = ActivityManager.MemoryInfo()
+    (ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(mi)
+    return MemStat(total - free, total, mi.totalMem - mi.availMem, mi.totalMem)
+}
+
+private fun gb(bytes: Long): String = String.format(Locale.getDefault(), "%.1f", bytes / 1_000_000_000.0)
+
+@Composable
+private fun UsageRow(label: String, used: Long, total: Long, c: Color) {
+    val f = if (total > 0) (used.toFloat() / total).coerceIn(0f, 1f) else 0f
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth()) {
+            Text2(label, Modifier.weight(1f), 12, FontWeight.Medium, c)
+            Text2("${gb(used)} / ${gb(total)} GB", size = 11, color = c.copy(alpha = .75f))
+        }
+        Spacer(Modifier.height(4.dp))
+        Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)).background(c.copy(alpha = .22f))) {
+            Box(
+                Modifier.fillMaxHeight().fillMaxWidth(f).clip(RoundedCornerShape(4.dp))
+                    .background(if (f > 0.9f) Color(0xFFFF453A) else Color(0xFF0A84FF))
+            )
+        }
+    }
+}
+
+@Composable
+private fun StorageWidget(item: WidgetItem) {
+    val ctx = LocalContext.current
+    val st by produceState(MemStat(0L, 0L, 0L, 0L)) {
+        while (true) {
+            value = withContext(Dispatchers.IO) {
+                runCatching { readMem(ctx) }.getOrDefault(MemStat(0L, 0L, 0L, 0L))
+            }
+            delay(30_000L)
+        }
+    }
+    val c = Color(item.color)
+    CustomCard(item) {
+        Column(
+            Modifier.align(Alignment.Center).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            UsageRow("Penyimpanan", st.storUsed, st.storTotal, c)
+            UsageRow("RAM", st.ramUsed, st.ramTotal, c)
+        }
+    }
+}
+
+/** Format teks tugas: satu baris per tugas, "1|teks" = selesai, "0|teks" = belum. */
+private fun parseTodo(t: String): List<Pair<Boolean, String>> =
+    t.split("\n")
+        .filter { it.length >= 2 && (it[0] == '0' || it[0] == '1') && it[1] == '|' }
+        .map { (it[0] == '1') to it.substring(2) }
+
+private fun encodeTodo(l: List<Pair<Boolean, String>>): String =
+    l.joinToString("\n") { (if (it.first) "1|" else "0|") + it.second.replace("\n", " ") }
+
+@Composable
+private fun TodoWidget(item: WidgetItem, ctl: WidgetController) {
+    var rows by remember(item.uid) { mutableStateOf(parseTodo(item.text)) }
+    LaunchedEffect(rows) {
+        delay(350)
+        ctl.setText(item.uid, encodeTodo(rows))
+    }
+    val c = Color(item.color)
+    CustomCard(item) {
+        Column(Modifier.fillMaxSize()) {
+            Text2("Daftar tugas", size = 13, weight = FontWeight.SemiBold, color = c.copy(alpha = .7f))
+            Spacer(Modifier.height(6.dp))
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                rows.forEachIndexed { i, row ->
+                    val done = row.first
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(20.dp).clip(CircleShape)
+                                .background(if (done) Color(0xFF30D158) else Color.Transparent)
+                                .border(1.5.dp, if (done) Color(0xFF30D158) else c.copy(alpha = .6f), CircleShape)
+                                .clickable {
+                                    rows = rows.mapIndexed { n, r -> if (n == i) (!r.first to r.second) else r }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) { if (done) Text2("✓", size = 12, weight = FontWeight.Bold) }
+                        Spacer(Modifier.width(10.dp))
+                        BasicTextField(
+                            value = row.second,
+                            onValueChange = { v ->
+                                rows = rows.mapIndexed { n, r -> if (n == i) (r.first to v.replace("\n", " ")) else r }
+                            },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = if (done) c.copy(alpha = .5f) else c, fontSize = 14.sp,
+                                textDecoration = if (done) TextDecoration.LineThrough else TextDecoration.None,
+                            ),
+                            cursorBrush = SolidColor(c),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text2(
+                            "✕", Modifier.clickable { rows = rows.filterIndexed { n, _ -> n != i } }.padding(6.dp),
+                            12, color = c.copy(alpha = .5f),
+                        )
+                    }
+                }
+            }
+            Text2(
+                "＋ Tambah tugas", Modifier.clickable { rows = rows + (false to "") }.padding(vertical = 6.dp),
+                13, color = c.copy(alpha = .85f),
+            )
+        }
+    }
+}
+
+/** Pemilih foto: mengembalikan fungsi untuk membuka galeri; hasilnya disimpan per widget. */
+@Composable
+private fun rememberPhotoPicker(item: WidgetItem, ctl: WidgetController): () -> Unit {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { saveWidgetPhoto(ctx, uri, widgetPhotoFile(ctx, item.uid)) }
+                if (ok) ctl.setText(item.uid, System.currentTimeMillis().toString())
+            }
+        }
+    }
+    return { launcher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+}
+
+@Composable
+private fun PhotoWidget(item: WidgetItem, ctl: WidgetController) {
+    val ctx = LocalContext.current
+    val pick = rememberPhotoPicker(item, ctl)
+    val bmp by produceState<ImageBitmap?>(null, item.text) {
+        value = if (item.text.isEmpty()) null else withContext(Dispatchers.IO) {
+            runCatching { BitmapFactory.decodeFile(widgetPhotoFile(ctx, item.uid).path)?.asImageBitmap() }.getOrNull()
+        }
+    }
+    val shape = RoundedCornerShape(22.dp)
+    Box(
+        Modifier.fillMaxSize().clip(shape)
+            .background(Color(0xFF1C1C1E).copy(alpha = item.bgAlpha.coerceAtLeast(0.3f)))
+            .border(0.6.dp, Brush.verticalGradient(listOf(Color.White.copy(.30f), Color.White.copy(.04f))), shape)
+            .clickable(enabled = bmp == null) { pick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        val b = bmp
+        if (b != null) {
+            Image(b, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else {
+            Text2(
+                "🖼\nKetuk untuk memilih foto", size = 13, color = Color.White.copy(.7f), align = TextAlign.Center,
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------- pemilih widget
+
+private data class ProviderRow(val info: AppWidgetProviderInfo, val label: String, val appLabel: String)
+
+private val CUSTOM_KINDS = listOf(
+    Triple("clock", "Jam digital", "Jam dengan tanggal"),
+    Triple("analog", "Jam analog", "Jarum jam, menit, dan detik"),
+    Triple("date", "Tanggal", "Kartu tanggal hari ini"),
+    Triple("battery", "Baterai", "Persentase dan status pengisian"),
+    Triple("storage", "Penyimpanan & RAM", "Pemakaian memori internal dan RAM"),
+    Triple("todo", "Daftar tugas", "Centang, tambah, dan hapus tugas sendiri"),
+    Triple("photo", "Foto", "Bingkai foto dari galeri"),
+    Triple("note", "Catatan", "Teks yang bisa kamu tulis sendiri"),
+)
+
+@Composable
+fun WidgetPicker(ctl: WidgetController, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val rows by produceState(emptyList<ProviderRow>()) {
+        value = withContext(Dispatchers.Default) {
+            val pm = ctx.packageManager
+            ctl.providers().map { p ->
+                val app = runCatching { pm.getApplicationInfo(p.provider.packageName, 0).loadLabel(pm).toString() }
+                    .getOrDefault(p.provider.packageName)
+                ProviderRow(p, runCatching { p.loadLabel(pm) }.getOrDefault(app), app)
+            }.sortedWith(compareBy({ it.appLabel.lowercase() }, { it.label.lowercase() }))
+        }
+    }
+    var q by remember { mutableStateOf("") }
+    val t = q.trim()
+    val customShown = CUSTOM_KINDS.filter { t.isEmpty() || it.second.contains(t, true) || it.third.contains(t, true) }
+    val rowsShown = remember(rows, t) {
+        if (t.isEmpty()) rows else rows.filter { it.label.contains(t, true) || it.appLabel.contains(t, true) }
+    }
+    Box(
+        Modifier.fillMaxSize().liquidScrim(0.16f)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+    ) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).imePadding()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text2("Tambah widget", Modifier.weight(1f), 24, FontWeight.SemiBold)
+                Pill("Tutup", onClose)
+            }
+            Row(
+                Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp).fillMaxWidth().height(44.dp)
+                    .glass(RoundedCornerShape(22.dp), 0.16f).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicTextField(
+                    value = q, onValueChange = { q = it }, singleLine = true,
+                    textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                    cursorBrush = SolidColor(Color.White),
+                    modifier = Modifier.fillMaxWidth(),
+                    decorationBox = { inner ->
+                        if (q.isEmpty()) Text2("Cari widget", color = Color.White.copy(.55f))
+                        inner()
+                    },
+                )
+            }
+            LazyColumn(
+                Modifier.weight(1f).padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 28.dp),
+            ) {
+                if (customShown.isNotEmpty()) {
+                    item { Text2("WIDGET HIONO", Modifier.padding(start = 8.dp), 12, color = Color.White.copy(.6f)) }
+                    items(customShown) { (kind, title, desc) ->
+                        PickRow(title, desc, null) { ctl.addCustom(kind); onClose() }
+                    }
+                }
+                item {
+                    Text2(
+                        "WIDGET BAWAAN HP & APLIKASI (${rowsShown.size})",
+                        Modifier.padding(start = 8.dp, top = 10.dp), 12, color = Color.White.copy(.6f),
+                    )
+                }
+                items(rowsShown) { r ->
+                    ProviderRowUi(r) { ctl.startAddSystem(r.info); onClose() }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PickRow(title: String, sub: String, img: ImageBitmap?, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().popupGlass(RoundedCornerShape(18.dp), 0.55f).clickable { onClick() }.padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (img != null) {
+            Image(
+                img, null, Modifier.width(92.dp).height(62.dp).clip(RoundedCornerShape(10.dp)),
+                contentScale = ContentScale.Fit,
+            )
+            Spacer(Modifier.width(12.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text2(title, size = 15, weight = FontWeight.Medium)
+            Text2(sub, size = 12, color = Color.White.copy(.65f))
+        }
+        Text2("＋", size = 20, color = Color.White.copy(.8f))
+    }
+}
+
+@Composable
+private fun ProviderRowUi(row: ProviderRow, onPick: () -> Unit) {
+    val ctx = LocalContext.current
+    val img by produceState<ImageBitmap?>(null, row.info.provider) {
+        value = withContext(Dispatchers.Default) {
+            runCatching {
+                val dpi = ctx.resources.displayMetrics.densityDpi
+                val d = row.info.loadPreviewImage(ctx, dpi) ?: row.info.loadIcon(ctx, dpi)
+                val iw = d.intrinsicWidth.coerceAtLeast(1)
+                val ih = d.intrinsicHeight.coerceAtLeast(1)
+                val tw = 240
+                val th = (tw * ih / iw).coerceIn(60, 300)
+                d.toBitmap(tw, th).asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    val dens = ctx.resources.displayMetrics.density
+    val cw = ((row.info.minWidth / dens + 30f) / 70f).toInt().coerceAtLeast(1)
+    val ch = ((row.info.minHeight / dens + 30f) / 70f).toInt().coerceAtLeast(1)
+    PickRow(row.label, "${row.appLabel} · ${cw}×${ch}", img, onPick)
+}
+
+// ---------------------------------------------------------------- gaya widget Hiono
+
+@Composable
+fun WidgetStyleDialog(item: WidgetItem, onChange: (WidgetItem) -> Unit, onClose: () -> Unit) {
+    var cur by remember(item.uid) { mutableStateOf(item) }
+    Box(
+        Modifier.fillMaxSize().liquidScrim()
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClose() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.padding(horizontal = 24.dp).fillMaxWidth().popupGlass(RoundedCornerShape(28.dp), 0.9f)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                .padding(vertical = 14.dp),
+        ) {
+            Text2("Gaya widget", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), 18, FontWeight.SemiBold)
+            ColorRow("Warna teks", cur.color) { cur = cur.copy(color = it); onChange(cur) }
+            SliderRow("Kepekatan latar", cur.bgAlpha * 100f, 0f..95f, { "${it.roundToInt()}%" }) {
+                cur = cur.copy(bgAlpha = it / 100f); onChange(cur)
+            }
+            Box(
+                Modifier.align(Alignment.End).padding(end = 16.dp, top = 6.dp).height(36.dp)
+                    .clip(RoundedCornerShape(18.dp)).background(Color.White.copy(.92f))
+                    .clickable { onClose() }.padding(horizontal = 22.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text2("Selesai", size = 14, color = Color.Black, weight = FontWeight.Medium) }
+        }
+    }
+}
