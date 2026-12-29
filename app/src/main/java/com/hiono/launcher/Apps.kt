@@ -73,6 +73,7 @@ data class Cfg(
     val cols: Int = 4,
     val rows: Int = 6,
     val iconSize: Int = 58,
+    val iconShape: String = "squircle",
     val showLabel: Boolean = true,
     val showDock: Boolean = true,
     val dockMax: Int = 4,
@@ -253,6 +254,7 @@ class Prefs(ctx: Context) {
             cols = sp.getInt("cols", d.cols),
             rows = sp.getInt("rows", d.rows),
             iconSize = sp.getInt("iconSize", d.iconSize),
+            iconShape = sp.getString("iconShape", d.iconShape) ?: d.iconShape,
             showLabel = sp.getBoolean("showLabel", d.showLabel),
             showDock = sp.getBoolean("showDock", d.showDock),
             dockMax = sp.getInt("dockMax", d.dockMax),
@@ -281,7 +283,7 @@ class Prefs(ctx: Context) {
     fun save(c: Cfg) {
         sp.edit()
             .putString("mode", c.mode).putInt("cols", c.cols).putInt("rows", c.rows)
-            .putInt("iconSize", c.iconSize).putBoolean("showLabel", c.showLabel)
+            .putInt("iconSize", c.iconSize).putString("iconShape", c.iconShape).putBoolean("showLabel", c.showLabel)
             .putBoolean("showDock", c.showDock).putInt("dockMax", c.dockMax)
             .putInt("dockIcon", c.dockIcon).putFloat("dockAlpha", c.dockAlpha)
             .putString("clockStyle", c.clockStyle).putLong("clockColor", c.clockColor)
