@@ -115,15 +115,16 @@ fun Modifier.safeBlur(radius: Dp): Modifier = if (Build.VERSION.SDK_INT >= 31) t
  * Panel popup ala iOS liquid glass: pekat (minimal 80%), kilau di atas, rim terang tipis.
  * Opasitas rendah dari pemanggil lama otomatis dinaikkan supaya tidak tembus pandang.
  */
-fun Modifier.popupGlass(shape: Shape, opacity: Float = 0.92f): Modifier = this
-    .clip(shape)
-    .background(Color(0xFF7898BA).copy(opacity.coerceIn(0.42f, 0.64f)))
-    .background(Brush.verticalGradient(listOf(Color.White.copy(.17f), Color.White.copy(.04f), Color.Transparent)))
-    .border(
-        0.8.dp,
-        Brush.verticalGradient(listOf(Color.White.copy(.46f), Color.White.copy(.07f), Color.White.copy(.18f))),
-        shape,
-    )
+@Composable
+fun Modifier.popupGlass(shape: Shape, opacity: Float = 0.92f): Modifier {
+    val dark = LocalPopupDark.current
+    val base = if (dark) Color(0xFF182B40) else Color(0xFF8FB9E2)
+    val strength = opacity.coerceIn(0.82f, 0.96f)
+    return this.clip(shape)
+        .background(base.copy(strength))
+        .background(Brush.verticalGradient(listOf(Color.White.copy(if (dark) .20f else .52f), Color.White.copy(.13f), Color.Transparent)))
+        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.78f), Color.White.copy(.20f), Color.White.copy(.48f))), shape)
+}
 
 /**
  * Skrim di belakang popup/drawer: gelap kebiruan, makin pekat ke bawah. [strength] menambah kepekatan.
@@ -131,13 +132,14 @@ fun Modifier.popupGlass(shape: Shape, opacity: Float = 0.92f): Modifier = this
  */
 @Composable
 fun Modifier.liquidScrim(strength: Float = 0f): Modifier {
-    val extra = strength + if (LocalBlurOk.current) 0f else 0.20f
-    val tint = Color(0xFFB9D5F2)
-    return background(
-        Brush.verticalGradient(
-            listOf(tint.copy((0.30f + extra).coerceAtMost(0.58f)), tint.copy((0.42f + extra).coerceAtMost(0.68f))),
-        ),
-    )
+    val dark = LocalPopupDark.current
+    val colors = if (dark) {
+        listOf(Color(0xFF101A28), Color(0xFF1B3048), Color(0xFF142337))
+    } else {
+        listOf(Color(0xFF9FC9EE), Color(0xFF7FA9D2), Color(0xFFB7D5F1))
+    }
+    // Opaque backdrop: tidak ada teks/ikon home yang menembus popup di Android 7–11.
+    return background(Brush.verticalGradient(colors))
 }
 
 // ---------------------------------------------------------------- bentuk, font, state global UI
@@ -171,6 +173,7 @@ val LocalJiggle = staticCompositionLocalOf<State<Float>> { mutableFloatStateOf(0
 /** id folder -> aplikasi di dalamnya (untuk gambar ikon folder). */
 val LocalFolderApps = staticCompositionLocalOf<Map<String, List<AppInfo>>> { emptyMap() }
 val LocalIconShape = staticCompositionLocalOf<Shape> { SquircleShape }
+val LocalPopupDark = staticCompositionLocalOf { false }
 
 fun appFont(ctx: android.content.Context, name: String): FontFamily = when (name) {
     "custom" -> runCatching {
@@ -367,7 +370,8 @@ fun HionoApp(
 
     ProvideTextStyle(TextStyle(fontFamily = font, letterSpacing = tracking)) {
     CompositionLocalProvider(
-        LocalBlurOk provides blurOk, LocalEditMode provides edit, LocalJiggle provides jig,
+        LocalBlurOk provides blurOk, LocalPopupDark provides popupDark,
+        LocalEditMode provides edit, LocalJiggle provides jig,
         LocalRemovingApps provides removingKeys,
         LocalFolderApps provides folderApps, LocalLabel provides labelStyle,
         LocalIconShape provides when (cfg.iconShape) {
@@ -389,10 +393,6 @@ fun HionoApp(
             onLaunch = open, onMenu = { menuApp = it },
             onDock = { saveDock(it) }, onReorder = { a, b -> reorder(a, b) }, modifier = lay,
         )
-        // Lapisan opak mencegah teks ikon home tembus popup pada Android 7–11.
-        if (popup) {
-            Box(Modifier.fillMaxSize().background(if (popupDark) Color(0xFF10151D) else Color(0xFFF1F6FC)))
-        }
         if (drawerVisible) DrawerLayer(visible, { pAnim.value }, true, cfg, blurOn, { setDrawer(false) }, open) { menuApp = it }
         AnimatedVisibility(
             visible = edit && !drawerVisible,
