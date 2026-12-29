@@ -393,7 +393,7 @@ fun HionoApp(
             onLaunch = open, onMenu = { menuApp = it },
             onDock = { saveDock(it) }, onReorder = { a, b -> reorder(a, b) }, modifier = lay,
         )
-        if (drawerVisible) DrawerLayer(visible, { pAnim.value }, true, cfg, blurOn, { setDrawer(false) }, open)
+        if (drawerVisible) DrawerLayer(visible, { pAnim.value }, true, cfg, blurOn, { setDrawer(false) }, open) { menuApp = it }
 
         // Backdrop tunggal untuk seluruh popup. Blur konten home pada Android 12+;
         // Android 7–11 memakai lapisan pekat agar teks dan ikon tidak terlihat menembus.
