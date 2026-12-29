@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -133,6 +134,24 @@ fun Modifier.popupGlass(shape: Shape, opacity: Float = 0.92f): Modifier {
  */
 @Composable
 fun Modifier.liquidScrim(strength: Float = 0f): Modifier = this
+
+/** Tepi atas/bawah daftar memudar halus, jadi isi yang digulir tidak terlihat terpotong tajam. */
+fun Modifier.fadeEdges(top: Dp, bottom: Dp): Modifier = this
+    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val h = size.height
+        if (h > 0f) {
+            val t = (top.toPx() / h).coerceIn(0f, 0.45f)
+            val b = (1f - bottom.toPx() / h).coerceIn(0.55f, 1f)
+            drawRect(
+                Brush.verticalGradient(
+                    0f to Color.Transparent, t to Color.Black, b to Color.Black, 1f to Color.Transparent,
+                ),
+                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+            )
+        }
+    }
 
 /**
  * Latar penuh & pekat untuk semua popup dan layar Pengaturan: gradien biru lembut + dua cahaya radial.
@@ -273,7 +292,7 @@ fun HionoApp(
             .distinctUntilChanged()
             .collect { setBlurNow(it) }
     }
-    BackHandler(drawerOpen || popup || edit) {
+    BackHandler(true) {
         when {
             styleItem != null -> styleItem = null
             showPicker -> showPicker = false
@@ -416,11 +435,10 @@ fun HionoApp(
         }
 
         // Backdrop tunggal, pekat, untuk seluruh popup: tidak ada teks home yang terlihat di belakangnya.
-        if (popup) {
-            if (blurOk && Build.VERSION.SDK_INT >= 31) {
-                // wallpaper diburamkan oleh sistem; hanya redup tipis, tanpa teks/ikon home
-                Box(Modifier.fillMaxSize().noRipple { }.background(Color(0xFF0B1422).copy(if (popupDark) .34f else .14f)))
-            } else LiquidBackdrop()
+        if (popup && !showSettings) {
+            val blurred = blurOk && Build.VERSION.SDK_INT >= 31
+            val dim = if (blurred) (if (popupDark) .34f else .16f) else (if (popupDark) .55f else .40f)
+            Box(Modifier.fillMaxSize().noRipple { }.background(Color(0xFF0B1422).copy(dim)))
         }
 
         AnimatedVisibility(
@@ -738,7 +756,10 @@ fun StandardHome(
                     verticalAlignment = Alignment.Top,
                     flingBehavior = PagerDefaults.flingBehavior(
                         state = pager,
-                        snapAnimationSpec = tween(durationMillis = cfg.pageAnimDuration),
+                        snapAnimationSpec = spring(
+                            dampingRatio = 0.82f,
+                            stiffness = (120000f / cfg.pageAnimDuration).coerceIn(150f, 900f),
+                        ),
                     ),
                 ) { i ->
                     Box(
@@ -767,9 +788,10 @@ fun StandardHome(
                                         rotationY = offset * 18f
                                     }
                                     else -> {
-                                        // geser asli tanpa paralaks: tidak ada tepi halaman yang terlihat terpotong
-                                        alpha = 1f
-                                        scaleX = 1f; scaleY = 1f
+                                        // halaman sebelah baru tampak perlahan saat digeser (tidak muncul mendadak)
+                                        alpha = (1f - distance * 1.5f).coerceIn(0f, 1f)
+                                        val scale = 1f - 0.05f * distance
+                                        scaleX = scale; scaleY = scale
                                         translationX = 0f
                                         rotationY = 0f
                                     }
@@ -1000,7 +1022,7 @@ fun DrawerLayer(
             }
             // saat ada popup di atas drawer, drawer ikut di-blur (hanya diam, jadi murah)
             .then(if (blurred) Modifier.safeBlur(20.dp) else Modifier)
-            .liquidScrim(0.02f)
+            .background(Color(0xFF0B1422).copy(.42f))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .windowInsetsPadding(WindowInsets.systemBars)
             .imePadding(),
@@ -1041,8 +1063,8 @@ fun DrawerLayer(
         LazyVerticalGrid(
             state = rememberLazyGridState(),
             columns = GridCells.Fixed(cfg.cols),
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 32.dp),
+            modifier = Modifier.fillMaxWidth().weight(1f).fadeEdges(22.dp, 22.dp),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 22.dp, bottom = 40.dp),
             verticalArrangement = Arrangement.spacedBy(26.dp),
         ) {
             items(list, key = { it.key }, contentType = { 0 }) { a ->
@@ -1218,7 +1240,6 @@ fun AppMenu(app: AppInfo, actions: List<MenuAction>, onDismiss: () -> Unit) {
                     scaleX = 0.88f + 0.12f * t.value
                     scaleY = 0.88f + 0.12f * t.value
                 }
-                .shadow(28.dp, RoundedCornerShape(28.dp), clip = false, ambientColor = Color.Black, spotColor = Color.Black)
                 .popupGlass(RoundedCornerShape(28.dp), 0.92f)
                 .noRipple {}
                 .padding(vertical = 10.dp)
@@ -1298,7 +1319,6 @@ fun AddMenu(onWidget: () -> Unit, onFolder: () -> Unit, onClose: () -> Unit) {
                     scaleX = 0.8f + 0.2f * t.value; scaleY = 0.8f + 0.2f * t.value
                     alpha = t.value.coerceIn(0f, 1f)
                 }
-                .shadow(24.dp, RoundedCornerShape(22.dp), clip = false, ambientColor = Color.Black, spotColor = Color.Black)
                 .popupGlass(RoundedCornerShape(22.dp), 0.92f)
                 .noRipple {}
                 .padding(vertical = 6.dp)

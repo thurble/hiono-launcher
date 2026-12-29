@@ -1,6 +1,15 @@
 package com.hiono.launcher
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -76,8 +85,6 @@ fun SettingsScreen(
     onClose: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    var showLockPreview by remember { androidx.compose.runtime.mutableStateOf(false) }
-    var showMultiPreview by remember { androidx.compose.runtime.mutableStateOf(false) }
     var selectedCategory by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -130,19 +137,37 @@ fun SettingsScreen(
                     contentAlignment = Alignment.Center,
                 ) { Text(if (selectedCategory != null) "Kembali" else "Selesai", color = tAccent(), fontSize = 14.sp) }
             }
-            if (selectedCategory == null) {
-                SettingsList(onSelect = { selectedCategory = it })
-            } else Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 44.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                if (selectedCategory == "Tema") {
+            AnimatedContent(
+                targetState = selectedCategory,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                transitionSpec = {
+                    val dur = 340
+                    val ease = FastOutSlowInEasing
+                    val t = if (targetState != null) {
+                        (slideInHorizontally(tween(dur, easing = ease)) { it } + fadeIn(tween(dur))) togetherWith
+                            (slideOutHorizontally(tween(dur, easing = ease)) { -it / 3 } + fadeOut(tween(dur / 2)))
+                    } else {
+                        (slideInHorizontally(tween(dur, easing = ease)) { -it / 3 } + fadeIn(tween(dur))) togetherWith
+                            (slideOutHorizontally(tween(dur, easing = ease)) { it } + fadeOut(tween(dur / 2)))
+                    }
+                    t.using(SizeTransform(clip = true))
+                },
+                label = "settingsNav",
+            ) { cat ->
+                if (cat == null) {
+                    Column(Modifier.fillMaxSize()) { SettingsList(onSelect = { selectedCategory = it }) }
+                } else Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 44.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                if (cat == "Tema") {
                 Section("Tema") {
                     ChipsRow("Popup & pengaturan", listOf("Cerah" to false, "Gelap" to true), popupDark, onPopupDark)
                 }
                 }
-                if (selectedCategory == "Animasi") {
+                if (cat == "Animasi") {
                 Section("Animasi perpindahan halaman") {
+                    SwitchRow("Titik halaman", cfg.showDots) { onCfg(cfg.copy(showDots = it)) }
                     SwitchRow("Aktifkan animasi halaman", cfg.pageAnimEnabled) {
                         onCfg(cfg.copy(pageAnimEnabled = it))
                     }
@@ -156,7 +181,7 @@ fun SettingsScreen(
                     }
                 }
                 }
-                if (selectedCategory == "Launcher default") {
+                if (cat == "Launcher default") {
                 Section("Launcher default") {
                     ActionRow(
                         "Atur sebagai launcher default",
@@ -167,22 +192,7 @@ fun SettingsScreen(
                     }
                 }
                 }
-                if (selectedCategory == "Layar kunci") {
-                Section("Layar kunci") {
-                    ActionRow("Pratinjau layar kunci", "Liquid Glass") { showLockPreview = true }
-                }
-                }
-                if (selectedCategory == "Multitasking") {
-                Section("Multitasking") {
-                    ActionRow("Pratinjau multitasking", "Liquid Glass") { showMultiPreview = true }
-                }
-                }
-                if (selectedCategory == "Layar utama") {
-                Section("Layar utama") {
-                    SwitchRow("Titik halaman", cfg.showDots) { onCfg(cfg.copy(showDots = it)) }
-                }
-                }
-                if (selectedCategory == "Jam & banner") {
+                if (cat == "Jam & banner") {
                 Section("Jam dan banner") {
                     SwitchRow("Tampilkan jam & banner", cfg.showClock) { onCfg(cfg.copy(showClock = it)) }
                     ChipsRow(
@@ -227,7 +237,7 @@ fun SettingsScreen(
                     SwitchRow("Format 24 jam", cfg.clock24) { onCfg(cfg.copy(clock24 = it)) }
                 }
                 }
-                if (selectedCategory == "Grid & ikon") {
+                if (cat == "Grid & ikon") {
                 Section("Grid aplikasi") {
                     ChipsRow("Kolom", listOf(3, 4, 5, 6).map { "$it" to it }, cfg.cols) { onCfg(cfg.copy(cols = it)) }
                     ChipsRow("Baris per halaman", listOf(4, 5, 6, 7).map { "$it" to it }, cfg.rows) {
@@ -244,7 +254,7 @@ fun SettingsScreen(
                     SwitchRow("Tampilkan nama aplikasi", cfg.showLabel) { onCfg(cfg.copy(showLabel = it)) }
                 }
                 }
-                if (selectedCategory == "Teks") {
+                if (cat == "Teks") {
                 Section("Teks") {
                     ChipsRow(
                         "Font",
@@ -263,7 +273,7 @@ fun SettingsScreen(
                     SwitchRow("Nama aplikasi tebal", cfg.labelBold) { onCfg(cfg.copy(labelBold = it)) }
                 }
                 }
-                if (selectedCategory == "Dock") {
+                if (cat == "Dock") {
                 Section("Dock") {
                     SwitchRow("Tampilkan dock", cfg.showDock) { onCfg(cfg.copy(showDock = it)) }
                     ChipsRow("Jumlah ikon dock", listOf(3, 4, 5).map { "$it" to it }, cfg.dockMax) {
@@ -277,18 +287,23 @@ fun SettingsScreen(
                     }
                 }
                 }
-                if (selectedCategory == "Susunan") {
+                if (cat == "Susunan") {
                 Section("Susunan") {
                     ActionRow("Atur ulang susunan ikon", "Kembali urut abjad") { onResetOrder() }
                     ActionRow("Atur ulang dock", "Kembali ke bawaan") { onResetDock() }
                 }
                 }
-                if (selectedCategory == "Aplikasi tersembunyi") {
-                Section("Aplikasi tersembunyi") {
+                if (cat == "Aplikasi tersembunyi") {
+                if (hidden.isEmpty()) {
+                    Text(
+                        "Tidak ada aplikasi tersembunyi", color = tSub(), fontSize = 14.sp, textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(top = 48.dp),
+                    )
+                } else Section("Aplikasi tersembunyi") {
                     hidden.forEach { a -> ActionRow(a.label, "Ketuk untuk menampilkan lagi") { onUnhide(a) } }
                 }
                 }
-                if (selectedCategory == "Tentang") {
+                if (cat == "Tentang") {
                 Section("Tentang") {
                     Text(
                         "Hiono Launcher 1.5", color = tText(), fontSize = 16.sp, fontWeight = FontWeight.Medium,
@@ -302,9 +317,8 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(28.dp))
             }
+            }
         }
-        if (showLockPreview) LockScreenPreview(onClose = { showLockPreview = false })
-        if (showMultiPreview) MultitaskingPreview(onClose = { showMultiPreview = false })
     }
     }
 }
@@ -318,11 +332,11 @@ fun SettingsScreen(
 private fun ColumnScope.SettingsList(onSelect: (String) -> Unit) {
     val groups = listOf(
         "Tampilan" to listOf(
-            "Tema" to "theme", "Layar utama" to "home", "Grid & ikon" to "grid",
+            "Tema" to "theme", "Grid & ikon" to "grid",
             "Teks" to "text", "Jam & banner" to "clock", "Dock" to "dock",
         ),
         "Fitur" to listOf(
-            "Animasi" to "motion", "Layar kunci" to "lock", "Multitasking" to "multi",
+            "Animasi" to "motion",
         ),
         "Sistem" to listOf(
             "Launcher default" to "default", "Susunan" to "order",
@@ -389,74 +403,7 @@ private fun SettingsCategoryIcon(kind: String) {
             "order" -> { drawLine(tint, Offset(size.width*.16f,size.height*.28f), Offset(size.width*.84f,size.height*.28f), sw, cap=androidx.compose.ui.graphics.StrokeCap.Round); drawLine(tint, Offset(size.width*.16f,size.height*.5f), Offset(size.width*.62f,size.height*.5f), sw, cap=androidx.compose.ui.graphics.StrokeCap.Round); drawLine(tint, Offset(size.width*.16f,size.height*.72f), Offset(size.width*.76f,size.height*.72f), sw, cap=androidx.compose.ui.graphics.StrokeCap.Round) }
             "hidden" -> { drawOval(tint, Offset(size.width*.08f,size.height*.28f), androidx.compose.ui.geometry.Size(size.width*.84f,size.height*.44f), style=androidx.compose.ui.graphics.drawscope.Stroke(sw)); drawCircle(tint, radius=size.width*.1f, center=Offset(size.width*.5f,size.height*.5f)) }
             "about" -> { drawCircle(tint, radius=size.width*.38f, style=androidx.compose.ui.graphics.drawscope.Stroke(sw)); drawLine(tint, Offset(size.width*.5f,size.height*.46f), Offset(size.width*.5f,size.height*.7f), sw, cap=androidx.compose.ui.graphics.StrokeCap.Round); drawCircle(tint, radius=size.width*.045f, center=Offset(size.width*.5f,size.height*.31f)) }
-            "multi" -> { drawRoundRect(tint, Offset(size.width*.2f,size.height*.14f), androidx.compose.ui.geometry.Size(size.width*.56f,size.height*.56f), androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()), style=androidx.compose.ui.graphics.drawscope.Stroke(sw)); drawRoundRect(tint, Offset(size.width*.26f,size.height*.3f), androidx.compose.ui.geometry.Size(size.width*.56f,size.height*.56f), androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()), style=androidx.compose.ui.graphics.drawscope.Stroke(sw)) }
             else -> { drawCircle(tint, radius=size.width*.09f, center=Offset(size.width*.25f,size.height*.5f)); drawCircle(tint, radius=size.width*.09f, center=Offset(size.width*.5f,size.height*.5f)); drawCircle(tint, radius=size.width*.09f, center=Offset(size.width*.75f,size.height*.5f)) }
-        }
-    }
-}
-
-@Composable
-private fun LockScreenPreview(onClose: () -> Unit) {
-    val now = remember { java.time.LocalDateTime.now() }
-    val time = now.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
-    val date = now.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM", java.util.Locale("id", "ID")))
-    Box(
-        Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFFB9DDF8), Color(0xFF789FC9), Color(0xFFDCEBFA))))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.align(Alignment.TopEnd).offset(x = 50.dp, y = 130.dp).size(220.dp).clip(CircleShape).background(Color.White.copy(.28f)).safeBlur(54.dp))
-        Box(Modifier.align(Alignment.BottomStart).offset(x = (-60).dp, y = (-130).dp).size(240.dp).clip(CircleShape).background(Color(0xFF7CC8FF).copy(.5f)).safeBlur(60.dp))
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).padding(horizontal = 24.dp, vertical = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("HIONO", color = Color.White.copy(.85f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.weight(1f))
-            Text(time, color = Color.White, fontSize = 82.sp, fontWeight = FontWeight.Light)
-            Text(date.replaceFirstChar { it.uppercase() }, color = Color.White.copy(.94f), fontSize = 17.sp)
-            Spacer(Modifier.height(30.dp))
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
-                .background(Brush.verticalGradient(listOf(Color.White.copy(.42f), Color.White.copy(.16f)))).border(1.dp, Color.White.copy(.58f), RoundedCornerShape(28.dp))
-                .padding(18.dp)) {
-                Text("Layar kunci", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            }
-            Spacer(Modifier.weight(1f))
-            Spacer(Modifier.height(14.dp))
-            Box(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp))
-                .background(Color.White.copy(.34f)).border(1.dp, Color.White.copy(.5f), RoundedCornerShape(23.dp)).clickable { onClose() }, contentAlignment = Alignment.Center) {
-                Text("Kembali ke Pengaturan", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            }
-        }
-    }
-}
-
-
-@Composable
-private fun MultitaskingPreview(onClose: () -> Unit) {
-    Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF9FC9EE), Color(0xFF718FB7), Color(0xFFD8E8F8))))) {
-        Box(Modifier.align(Alignment.TopEnd).offset(x = 50.dp, y = 90.dp).size(220.dp).clip(CircleShape).background(Color.White.copy(.32f)).safeBlur(56.dp))
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).padding(horizontal = 22.dp, vertical = 20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Multitasking", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
-                }
-                Box(Modifier.settingsGlass(RoundedCornerShape(20.dp)).clickable { onClose() }.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    Text("Tutup", color = tAccent(), fontSize = 14.sp)
-                }
-            }
-            Spacer(Modifier.height(22.dp))
-            listOf("Pengaturan" to "Kontrol perangkat dan preferensi", "Galeri" to "Foto dan video terbaru", "Musik" to "Sedang diputar").forEachIndexed { i, item ->
-                Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).settingsGlass(RoundedCornerShape(30.dp)).padding(18.dp)) {
-                    Box(Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(20.dp))
-                        .background(Brush.linearGradient(listOf(Color.White.copy(.52f), Color(0xFFB8D7F5).copy(.45f), Color.White.copy(.22f))))) {
-                        Text(item.first, Modifier.align(Alignment.Center), color = Color(0xFF284A6D), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Text(item.first, color = tText(), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text(item.second, color = tSub(), fontSize = 12.sp)
-                }
-            }
-            Spacer(Modifier.weight(1f))
         }
     }
 }
