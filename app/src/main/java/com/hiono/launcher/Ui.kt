@@ -15,6 +15,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -687,14 +688,44 @@ fun StandardHome(
                     state = pager,
                     modifier = Modifier.fillMaxSize().padding(bottom = dotsH),
                     verticalAlignment = Alignment.Top,
+                    flingBehavior = PagerDefaults.flingBehavior(
+                        state = pager,
+                        snapAnimationSpec = tween(durationMillis = cfg.pageAnimDuration),
+                    ),
                 ) { i ->
                     Box(
                         Modifier.fillMaxSize()
                             .graphicsLayer {
-                                val a = abs((pager.currentPage - i) + pager.currentPageOffsetFraction).coerceAtMost(1f)
-                                alpha = 1f - 0.4f * a
-                                val sc = 1f - 0.05f * a
-                                scaleX = sc; scaleY = sc
+                                val offset = (pager.currentPage - i) + pager.currentPageOffsetFraction
+                                val distance = abs(offset).coerceIn(0f, 1f)
+                                if (!cfg.pageAnimEnabled || cfg.pageAnimStyle == "none") {
+                                    alpha = 1f
+                                    scaleX = 1f; scaleY = 1f
+                                    translationX = 0f
+                                    rotationY = 0f
+                                } else when (cfg.pageAnimStyle) {
+                                    "fade" -> {
+                                        alpha = 1f - 0.72f * distance
+                                        val scale = 0.96f + 0.04f * (1f - distance)
+                                        scaleX = scale; scaleY = scale
+                                        translationX = 0f
+                                        rotationY = 0f
+                                    }
+                                    "3d" -> {
+                                        alpha = 1f - 0.18f * distance
+                                        val scale = 1f - 0.04f * distance
+                                        scaleX = scale; scaleY = scale
+                                        translationX = -offset * size.width * 0.06f
+                                        rotationY = offset * 18f
+                                    }
+                                    else -> {
+                                        alpha = 1f - 0.12f * distance
+                                        val scale = 1f - 0.025f * distance
+                                        scaleX = scale; scaleY = scale
+                                        translationX = -offset * size.width * 0.10f
+                                        rotationY = 0f
+                                    }
+                                }
                             }
                             .onEmptyLongPress(!edit) { setEdit(true) }
                     ) {
