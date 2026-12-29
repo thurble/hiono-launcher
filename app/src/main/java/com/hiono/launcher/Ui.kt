@@ -240,19 +240,9 @@ fun HionoApp(
 
     val popup = showSettings || menuApp != null || showPicker || styleItem != null || openFolder != null ||
         showAddMenu || showFolderEditor || folderChooser != null
-    // Sembunyikan navigation bar saat panel/popup aktif; pulihkan otomatis saat ditutup.
-    // WindowInsetsControllerCompat menjaga kompatibilitas Android 7+.
-    DisposableEffect(popup, drawerOpen) {
-        val activity = ctx as? Activity
-        val controller = activity?.let { WindowInsetsControllerCompat(it.window, it.window.decorView) }
-        if (popup || drawerOpen) {
-            controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller?.hide(WindowInsetsCompat.Type.navigationBars())
-        } else {
-            controller?.show(WindowInsetsCompat.Type.navigationBars())
-        }
-        onDispose { controller?.show(WindowInsetsCompat.Type.navigationBars()) }
-    }
+    // Jangan mengubah system navigation bar: beberapa ROM ColorOS dapat menutup
+    // activity saat controller system bars dipanggil dari komposisi.
+    // Dock aplikasi disembunyikan melalui konfigurasi home saat overlay terbuka.
     val pAnim = animateFloatAsState(if (drawerOpen) 1f else 0f, tween(300), label = "drawer")
     val dimAnim = animateFloatAsState(if (popup) 1f else 0f, tween(220), label = "popupDim")
     val drawerVisible by remember { derivedStateOf { pAnim.value > 0.01f } }
@@ -389,7 +379,9 @@ fun HionoApp(
     ) {
     Box(Modifier.fillMaxSize().background(bgBrush)) {
         StandardHome(
-            rest = rest, dock = dock, cfg = cfg, clockBg = clockBg, ctl = widgets,
+            rest = rest, dock = if (popup) emptyList() else dock,
+            cfg = if (popup) cfg.copy(showDock = false) else cfg,
+            clockBg = clockBg, ctl = widgets,
             edit = edit, setEdit = { edit = it }, onStyleWidget = { styleItem = it },
             onRemoveClock = { cfg = cfg.copy(showClock = false).also { prefs.save(it) } },
             onPage = { curPage = it },
