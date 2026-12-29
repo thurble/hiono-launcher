@@ -52,6 +52,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -121,7 +122,7 @@ fun Modifier.safeBlur(radius: Dp): Modifier = if (Build.VERSION.SDK_INT >= 31) t
 @Composable
 fun Modifier.popupGlass(shape: Shape, opacity: Float = 0.92f): Modifier {
     val dark = LocalPopupDark.current
-    val a = opacity.coerceIn(0.92f, 0.98f)
+    val a = if (dark) (opacity - 0.60f).coerceIn(.28f, .40f) else (opacity - 0.36f).coerceIn(.52f, .62f)
     val base = if (dark) Color(0xFF0A0A0A) else Color.White
     val top = if (dark) Color.White.copy(.16f) else Color.White
     val mid = if (dark) Color.White.copy(.05f) else Color(0xFFEDEDED).copy(.55f)
@@ -468,7 +469,7 @@ fun HionoApp(
         // Backdrop tunggal, pekat, untuk seluruh popup: tidak ada teks home yang terlihat di belakangnya.
         if (popup && !showSettings) {
             val blurred = blurOk && Build.VERSION.SDK_INT >= 31
-            val dim = if (blurred) (if (popupDark) .50f else .34f) else (if (popupDark) .66f else .52f)
+            val dim = if (blurred) (if (popupDark) .28f else .18f) else (if (popupDark) .66f else .52f)
             Box(Modifier.fillMaxSize().noRipple { }.background(Color.Black.copy(dim)))
         }
 
@@ -551,7 +552,7 @@ fun HionoApp(
                 bgVer++
                 cfg = cfg.copy(clockStyle = "glass").also { prefs.save(it) }
             },
-            onResetOrder = { order = emptyList(); prefs.setOrder(emptyList()) },
+            onResetOrder = { order = emptyList(); prefs.setOrder(emptyList()); prefs.setPositions(emptyMap()); posTick++ },
             onResetDock = { dockKeys = null; prefs.clearDock() },
             hidden = apps.filter { it.key in hidden }, onUnhide = { unhide(it.key) },
             onFontPicked = { fontVer++; cfg = cfg.copy(font = "custom").also { prefs.save(it) } },
@@ -579,32 +580,40 @@ fun HionoApp(
 // ---------------------------------------------------------------- layar utama
 
 /** Bagi aplikasi ke halaman; sel yang tertutup widget dilewati (ikon mengalir di sekitar widget). */
+private var posTick by mutableIntStateOf(0)
+
 private fun layoutPages(
     rest: List<AppInfo>, cols: Int, rows: Int, rows0: Int, cellW: Float, cellH: Float, headerH: Float,
-    widgets: List<WidgetItem>,
+    widgets: List<WidgetItem>, pos: Map<String, Pair<Int, Int>>,
 ): List<List<AppInfo?>> {
-    val minPages = (widgets.maxOfOrNull { it.page } ?: 0) + 1
-    val pages = ArrayList<List<AppInfo?>>()
-    var idx = 0
-    var p = 0
-    while ((idx < rest.size || p < minPages) && p < 60) {
-        val r = if (p == 0) rows0 else rows
-        val ws = widgets.filter { it.page == p }
-        val top = if (p == 0) headerH else 0f
-        val cells = ArrayList<AppInfo?>()
-        for (cell in 0 until cols * r) {
-            val cx = (cell % cols) * cellW
-            val cy = top + (cell / cols) * cellH
-            val blocked = ws.any {
-                it.x + 6f < cx + cellW && it.x + it.w - 6f > cx && it.y + 6f < cy + cellH && it.y + it.h - 6f > cy
-            }
-            cells += if (blocked || idx >= rest.size) null else rest[idx++]
+    fun size(p: Int) = cols * (if (p == 0) rows0 else rows)
+    fun free(p: Int, cell: Int): Boolean {
+        val cx = (cell % cols) * cellW
+        val cy = (if (p == 0) headerH else 0f) + (cell / cols) * cellH
+        return widgets.none {
+            it.page == p && it.x + 6f < cx + cellW && it.x + it.w - 6f > cx && it.y + 6f < cy + cellH && it.y + it.h - 6f > cy
         }
-        while (cells.isNotEmpty() && cells.last() == null) cells.removeAt(cells.size - 1)
-        pages += cells
-        p++
     }
-    return pages
+    val placed = HashMap<Pair<Int, Int>, AppInfo>()
+    val waiting = ArrayList<AppInfo>()
+    rest.forEach { a ->
+        val s = pos[a.key]
+        if (s != null && s.first in 0..59 && s.second < size(s.first) && s !in placed && free(s.first, s.second)) placed[s] = a
+        else waiting += a
+    }
+    var p = 0
+    var c = 0
+    var n = 0
+    while (n < waiting.size && p < 60) {
+        if (c >= size(p)) { p++; c = 0; continue }
+        if ((p to c) !in placed && free(p, c)) placed[p to c] = waiting[n++]
+        c++
+    }
+    val last = maxOf(placed.keys.maxOfOrNull { it.first } ?: 0, widgets.maxOfOrNull { it.page } ?: 0)
+    return (0..last).map { page ->
+        val max = placed.keys.filter { it.first == page }.maxOfOrNull { it.second } ?: -1
+        (0..max).map { placed[page to it] }
+    }
 }
 
 @Composable
@@ -656,6 +665,10 @@ fun StandardHome(
     modifier: Modifier = Modifier,
 ) {
     val bounds = remember { HashMap<String, Rect>() }
+    val prefs = LocalContext.current.applicationContext.let { c -> remember { Prefs(c) } }
+    var saved by remember(posTick) { mutableStateOf(prefs.positions()) }
+    val grids = remember { HashMap<Int, Rect>() } // kiri, atas, lebar sel, tinggi sel
+    val dropCell = remember { arrayOfNulls<(AppInfo, Offset, Boolean) -> Unit>(1) }
     val pageScope = rememberCoroutineScope()
     val slots = remember { HashMap<String, Rect>() }
     var dockRect by remember { mutableStateOf<Rect?>(null) }
@@ -683,13 +696,14 @@ fun StandardHome(
         dragApp = null
         if (!moved) { onMenu(app); return@fin }
         val dr = dockRect
-        if (app.isFolder) return@fin
         if (cfg.showDock && dr != null && dr.contains(pos)) {
+            if (app.isFolder) return@fin
             val others = dock.filter { it.key != app.key }
             val idx = others.count { (bounds[it.key]?.center?.x ?: 0f) < pos.x }
             if (fromDock || dock.size < cfg.dockMax) onDock(others.take(idx) + app + others.drop(idx))
-        } else if (fromDock) {
-            onDock(dock.filter { it.key != app.key })
+        } else {
+            dropCell[0]?.invoke(app, pos, fromDock)
+            if (fromDock) onDock(dock.filter { it.key != app.key })
         }
     }
     val finishRef by rememberUpdatedState(finishDrop)
@@ -701,23 +715,6 @@ fun StandardHome(
             if (dragApp == null) 0 else if (dragPos.x < edgePx) -1 else if (dragPos.x > rootW - edgePx) 1 else 0
         }
     }
-    val hoverKey by remember {
-        derivedStateOf {
-            val a = dragApp
-            if (a == null || !dragMoved || dockRect?.contains(dragPos) == true) null
-            else slots.entries.firstOrNull {
-                it.key != a.key && it.key in restKeys.value &&
-                    it.value.deflate(minOf(it.value.width, it.value.height) * 0.22f).contains(dragPos)
-            }?.key
-        }
-    }
-    LaunchedEffect(hoverKey) {
-        val k = hoverKey ?: return@LaunchedEffect
-        delay(120)
-        val a = dragApp ?: return@LaunchedEffect
-        if (k in restKeys.value) reorderNow.value(a.key, k)
-    }
-
     Box(
         modifier.fillMaxSize()
             .onSizeChanged { rootW = it.width.toFloat() }
@@ -765,13 +762,37 @@ fun StandardHome(
                 val headerH = if (cfg.showClock) clockCardHeight(cfg) + 8.dp else 0.dp
                 val rows0 = ((pageH - headerH) / cellH).toInt().coerceIn(1, cfg.rows)
                 val wItems = ctl.items
-                val pages = remember(rest, wItems, cfg.cols, cfg.rows, rows0, areaW, cellH, headerH) {
-                    layoutPages(rest, cfg.cols, cfg.rows, rows0, areaW.value / cfg.cols, cellH.value, headerH.value, wItems)
+                val pages = remember(rest, wItems, cfg.cols, cfg.rows, rows0, areaW, cellH, headerH, saved) {
+                    layoutPages(rest, cfg.cols, cfg.rows, rows0, areaW.value / cfg.cols, cellH.value, headerH.value, wItems, saved)
                 }
-                val pageCount = pages.size
+                // simpan posisi setiap ikon agar celah kosong tetap kosong
+                LaunchedEffect(pages) {
+                    val m = HashMap(saved)
+                    pages.forEachIndexed { p, l -> l.forEachIndexed { c, a -> if (a != null && a.key !in m) m[a.key] = p to c } }
+                    if (m != saved) { saved = m; prefs.setPositions(m) }
+                }
+                // saat menyeret, sediakan satu halaman kosong tambahan
+                val pageCount = pages.size + if (dragApp != null) 1 else 0
                 val pager = rememberPagerState(initialPage = 0) { pageCount }
                 LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect { pageNow(it) } }
 
+                SideEffect {
+                    dropCell[0] = drop@{ app, at, fromDock ->
+                        val p = pager.currentPage
+                        val g = grids[p] ?: return@drop
+                        val col = ((at.x - g.left) / g.width).toInt().coerceIn(0, cfg.cols - 1)
+                        val row = ((at.y - g.top) / g.height).toInt().coerceIn(0, (if (p == 0) rows0 else cfg.rows) - 1)
+                        val cell = row * cfg.cols + col
+                        val other = pages.getOrNull(p)?.getOrNull(cell)
+                        if (other?.key == app.key) return@drop
+                        val m = HashMap(saved)
+                        val old = if (fromDock) null else m[app.key]
+                        if (other != null) { if (old != null) m[other.key] = old else m.remove(app.key) }
+                        if (other == null || old != null) m[app.key] = p to cell
+                        saved = m
+                        prefs.setPositions(m)
+                    }
+                }
                 // seret ke tepi layar = pindah halaman
                 LaunchedEffect(edge) {
                     if (edge != 0) {
@@ -786,7 +807,7 @@ fun StandardHome(
                 // pager selebar layar (tanpa padding) agar halaman tidak terpotong saat digeser
                 HorizontalPager(
                     state = pager,
-                    beyondBoundsPageCount = 1,
+                    beyondViewportPageCount = 1,
                     modifier = Modifier.fillMaxSize().padding(bottom = dotsH),
                     verticalAlignment = Alignment.Top,
                     flingBehavior = PagerDefaults.flingBehavior(
@@ -844,6 +865,7 @@ fun StandardHome(
                                     list = pages.getOrElse(i) { emptyList() }, cfg = cfg, cellH = cellH,
                                     onLaunch = launchGuard, onBadge = onMenu, bounds = bounds, dragKey = dragApp?.key,
                                     onHold = { a, pos -> startDrag(a, false, pos) }, slots = slots,
+                                    onGrid = { grids[i] = it },
                                 )
                             }
                             ctl.items.filter { it.page == i }.forEach { wi ->
@@ -907,6 +929,7 @@ fun IconGrid(
     list: List<AppInfo?>, cfg: Cfg, cellH: Dp, onLaunch: (AppInfo) -> Unit, onBadge: (AppInfo) -> Unit,
     bounds: MutableMap<String, Rect>, dragKey: String?, onHold: (AppInfo, Offset) -> Unit,
     slots: MutableMap<String, Rect>? = null, modifier: Modifier = Modifier,
+    onGrid: ((Rect) -> Unit)? = null,
 ) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val cellW = maxWidth / cfg.cols
@@ -943,6 +966,9 @@ fun IconGrid(
                 origin[0] = b.left; origin[1] = b.top
                 origin[2] = if (c.size.width > 0) b.width / c.size.width else 1f
                 fillSlots()
+                // posisi tanpa pemotongan layar, supaya tetap benar untuk grid kosong
+                val at = c.positionInRoot()
+                onGrid?.invoke(Rect(at.x, at.y, at.x + cw * origin[2], at.y + ch * origin[2]))
             },
         ) {
             list.forEachIndexed { i, a ->
@@ -1147,7 +1173,7 @@ fun DrawerLayer(
 fun FolderIcon(app: AppInfo, size: Dp) {
     val ctx = LocalContext.current.applicationContext
     val list = LocalFolderApps.current[app.cls].orEmpty().take(9)
-    val iconShape = RoundedCornerShape(22.dp)
+    val iconShape = LocalIconShape.current
     val minis by produceState(emptyList<ImageBitmap>(), list.map { it.key }) {
         value = list.map { IconCache.get(ctx, it) }
     }
@@ -1424,38 +1450,40 @@ fun FolderView(
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            Modifier.padding(horizontal = 22.dp).fillMaxWidth()
-                .graphicsLayer { scaleX = 0.7f + 0.3f * t; scaleY = 0.7f + 0.3f * t }
-                .popupGlass(RoundedCornerShape(36.dp), 0.9f)
-                .noRipple {}
-                .padding(18.dp),
+            Modifier.padding(horizontal = 26.dp).fillMaxWidth()
+                .graphicsLayer { scaleX = 0.7f + 0.3f * t; scaleY = 0.7f + 0.3f * t },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             BasicTextField(
                 value = name, onValueChange = { name = it; onRename(it) }, singleLine = true,
                 textStyle = TextStyle(
-                    color = themeText(), fontSize = 22.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                    color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
                 ),
-                cursorBrush = SolidColor(themeText()),
+                cursorBrush = SolidColor(Color.White),
                 modifier = Modifier.fillMaxWidth(),
                 decorationBox = { inner ->
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        if (name.isEmpty()) Text("Nama folder", color = themeText().copy(.4f), fontSize = 22.sp)
+                        if (name.isEmpty()) Text("Nama folder", color = Color.White.copy(.5f), fontSize = 30.sp)
                         inner()
                     }
                 },
             )
-            Spacer(Modifier.height(6.dp))
-            CompositionLocalProvider(LocalLabel provides LabelStyle(11, themeText(), false)) {
+            Text("${apps.size} aplikasi", color = Color.White.copy(.65f), fontSize = 13.sp)
+            Spacer(Modifier.height(18.dp))
+            Column(
+                Modifier.fillMaxWidth().popupGlass(RoundedCornerShape(46.dp), 0.9f)
+                    .noRipple {}.padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+            CompositionLocalProvider(LocalLabel provides LabelStyle(12, themeText(), false)) {
                 Column(
-                    Modifier.heightIn(max = 420.dp).fadeEdges(14.dp, 14.dp).verticalScroll(rememberScrollState())
+                    Modifier.heightIn(min = 340.dp, max = 440.dp).fadeEdges(14.dp, 14.dp).verticalScroll(rememberScrollState())
                         .padding(vertical = 14.dp),
                 ) {
                     apps.chunked(3).forEach { row ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 11.dp)) {
                             row.forEach { a ->
                                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                    AppIcon(a, 56.dp, true, { onLaunch(a) }, { onLong(a) })
+                                    AppIcon(a, 62.dp, true, { onLaunch(a) }, { onLong(a) })
                                 }
                             }
                             repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -1465,6 +1493,7 @@ fun FolderView(
                         Text("Folder kosong", color = themeSub(), fontSize = 14.sp, modifier = Modifier.padding(20.dp))
                     }
                 }
+            }
             }
         }
     }

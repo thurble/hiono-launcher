@@ -158,7 +158,7 @@ fun decodeWidgets(s: String): List<WidgetItem> {
             text = o.optString("text", ""), color = o.optLong("color", 0xFFFFFFFFL),
             bgAlpha = o.optDouble("bg", 0.45).toFloat(), page = o.optInt("page", 0),
         )
-    }
+    }.filter { it.kind == "sys" || it.kind == "clock" }
 }
 
 /** Mengurus AppWidgetHost (widget bawaan HP) + daftar widget yang ditempatkan di halaman widget. */
@@ -483,7 +483,14 @@ fun WidgetFrame(
                         }
                     },
                 contentAlignment = Alignment.Center,
-            ) { Text2("↘", size = 15, color = Color.Black, weight = FontWeight.Bold) }
+            ) {
+                androidx.compose.foundation.Canvas(Modifier.size(12.dp)) {
+                    val w = size.width
+                    drawLine(Color.Black, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(w, w), 2.dp.toPx())
+                    drawLine(Color.Black, androidx.compose.ui.geometry.Offset(w, w / 4), androidx.compose.ui.geometry.Offset(w, w), 2.dp.toPx())
+                    drawLine(Color.Black, androidx.compose.ui.geometry.Offset(w / 4, w), androidx.compose.ui.geometry.Offset(w, w), 2.dp.toPx())
+                }
+            }
         }
     }
 }
@@ -652,7 +659,7 @@ private fun NoteWidget(item: WidgetItem, ctl: WidgetController) {
             modifier = Modifier.fillMaxSize(),
             decorationBox = { inner ->
                 if (t.isEmpty()) {
-                    androidx.compose.material3.Text("Ketuk untuk menulis catatan…", color = c.copy(alpha = .5f), fontSize = 15.sp)
+                    androidx.compose.material3.Text("Ketuk untuk menulis catatan...", color = c.copy(alpha = .5f), fontSize = 15.sp)
                 }
                 inner()
             },
@@ -879,15 +886,14 @@ private fun PhotoWidget(item: WidgetItem, ctl: WidgetController) {
 
 private data class ProviderRow(val info: AppWidgetProviderInfo, val label: String, val appLabel: String)
 
+private fun plainText(s: String): String =
+    s.filter { it.code < 128 || it.isLetterOrDigit() || it.isWhitespace() }.trim()
+
+private fun plain(s: String): String =
+    s.filter { it.code in 32..126 }.replace(Regex(" +"), " ").trim().ifBlank { "Widget" }
+
 private val CUSTOM_KINDS = listOf(
     Triple("clock", "Jam digital", "Jam dengan tanggal"),
-    Triple("analog", "Jam analog", "Jarum jam, menit, dan detik"),
-    Triple("date", "Tanggal", "Kartu tanggal hari ini"),
-    Triple("battery", "Baterai", "Persentase dan status pengisian"),
-    Triple("storage", "Penyimpanan & RAM", "Pemakaian memori internal dan RAM"),
-    Triple("todo", "Daftar tugas", "Centang, tambah, dan hapus tugas sendiri"),
-    Triple("photo", "Foto", "Bingkai foto dari galeri"),
-    Triple("note", "Catatan", "Teks yang bisa kamu tulis sendiri"),
 )
 
 @Composable
@@ -901,7 +907,7 @@ fun WidgetPicker(
             ctl.providers().map { p ->
                 val app = runCatching { pm.getApplicationInfo(p.provider.packageName, 0).loadLabel(pm).toString() }
                     .getOrDefault(p.provider.packageName)
-                ProviderRow(p, runCatching { p.loadLabel(pm) }.getOrDefault(app), app)
+                ProviderRow(p, plainText(runCatching { p.loadLabel(pm) }.getOrDefault(app)), plainText(app))
             }.sortedWith(compareBy({ it.appLabel.lowercase() }, { it.label.lowercase() }))
         }
     }
@@ -921,7 +927,7 @@ fun WidgetPicker(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text2("Tambah widget", Modifier.weight(1f), 24, FontWeight.SemiBold, themeText())
+                Text2("Tambah widget (v1.8)", Modifier.weight(1f), 20, FontWeight.SemiBold, themeText())
                 Pill("Tutup", onClose)
             }
             Row(
@@ -1008,7 +1014,7 @@ private fun ProviderRowUi(row: ProviderRow, onPick: () -> Unit) {
     val dens = ctx.resources.displayMetrics.density
     val cw = ((row.info.minWidth / dens + 30f) / 70f).toInt().coerceAtLeast(1)
     val ch = ((row.info.minHeight / dens + 30f) / 70f).toInt().coerceAtLeast(1)
-    PickRow(row.label, "${row.appLabel} · ${cw}×${ch}", img, onPick)
+    PickRow(plain(row.label), "${plain(row.appLabel)}, ukuran ${cw}x${ch}", img, onPick)
 }
 
 // ---------------------------------------------------------------- gaya widget Hiono

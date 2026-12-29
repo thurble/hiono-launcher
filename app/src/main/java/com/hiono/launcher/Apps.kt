@@ -233,6 +233,15 @@ class Prefs(ctx: Context) {
     fun setPendingWidget(id: Int, comp: String) { sp.edit().putInt("pendingWidgetId", id).putString("pendingWidgetComp", comp).apply() }
     fun clearPendingWidget() { sp.edit().remove("pendingWidgetId").remove("pendingWidgetComp").apply() }
 
+    fun positions(): Map<String, Pair<Int, Int>> = (sp.getString("pos", "") ?: "").split("\n").mapNotNull {
+        val v = it.split("\t")
+        val p = v.getOrNull(1)?.toIntOrNull()
+        val c = v.getOrNull(2)?.toIntOrNull()
+        if (p != null && c != null) v[0] to (p to c) else null
+    }.toMap()
+    fun setPositions(m: Map<String, Pair<Int, Int>>) {
+        sp.edit().putString("pos", m.entries.joinToString("\n") { "${it.key}\t${it.value.first}\t${it.value.second}" }).apply()
+    }
     fun hidden(): Set<String> = (sp.getString("hidden", "") ?: "").split("\n").filter { it.isNotBlank() }.toSet()
     fun setHidden(s: Set<String>) { sp.edit().putString("hidden", s.joinToString("\n")).apply() }
 

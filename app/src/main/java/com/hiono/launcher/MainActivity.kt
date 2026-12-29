@@ -142,7 +142,7 @@ class MainActivity : ComponentActivity() {
         val trace = runCatching {
             exit.traceInputStream?.bufferedReader()?.use { it.readText().take(16000) }.orEmpty()
         }.getOrDefault("")
-        val summary = "$reason · status=${exit.status} · ${exit.description.orEmpty()}"
+        val summary = "$reason, status=${exit.status}, ${exit.description.orEmpty()}"
         val prefs = getSharedPreferences("hiono_diagnostics", MODE_PRIVATE)
         prefs.edit()
             .putString("last_abnormal_exit", summary)

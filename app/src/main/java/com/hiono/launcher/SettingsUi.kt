@@ -366,7 +366,11 @@ private fun ColumnScope.SettingsList(onSelect: (String) -> Unit) {
                         ) { SettingsCategoryIcon(kind) }
                         Spacer(Modifier.width(14.dp))
                         Text(name, color = tText(), fontSize = 16.sp, modifier = Modifier.weight(1f), maxLines = 1)
-                        Text("›", color = tSub(), fontSize = 22.sp)
+                        val chevron = tSub()
+                        androidx.compose.foundation.Canvas(Modifier.size(8.dp, 14.dp)) {
+                            drawLine(chevron, Offset(0f, 0f), Offset(size.width, size.height / 2), 2.dp.toPx())
+                            drawLine(chevron, Offset(size.width, size.height / 2), Offset(0f, size.height), 2.dp.toPx())
+                        }
                     }
                     if (i < items.size - 1) {
                         Box(Modifier.fillMaxWidth().padding(start = 66.dp).height(0.5.dp).background(tSub().copy(.25f)))
@@ -439,32 +443,36 @@ fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun <T> ChipsRow(title: String, options: List<Pair<String, T>>, selected: T, onSelect: (T) -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
         Text(title, color = tText(), fontSize = 15.sp)
         Spacer(Modifier.height(10.dp))
-        // Pilihan membungkus ke baris berikutnya, jadi tidak ada chip yang terpotong di tepi layar.
-        FlowRow(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        // Segmented control datar: tidak digeser, label panjang dibagi dua kolom.
+        val longest = options.maxOfOrNull { it.first.length } ?: 0
+        val per = if (options.size <= 4 && longest * options.size <= 40) options.size.coerceAtLeast(1) else 2
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(tFill(.10f)).padding(3.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            options.forEach { (label, v) ->
-                val sel = v == selected
-                val shape = RoundedCornerShape(20.dp)
-                Box(
-                    Modifier.heightIn(min = 38.dp).clip(shape)
-                        .background(if (sel) tText() else tFill(.09f))
-                        .border(1.dp, if (sel) tText() else tFill(.22f), shape)
-                        .clickable { onSelect(v) }.padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        label, color = if (sel) tInv() else tText(), fontSize = 13.sp, maxLines = 1,
-                        fontWeight = if (sel) FontWeight.Medium else FontWeight.Normal,
-                    )
+            options.chunked(per).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    row.forEach { (label, v) ->
+                        val sel = v == selected
+                        Box(
+                            Modifier.weight(1f).heightIn(min = 36.dp).clip(RoundedCornerShape(9.dp))
+                                .background(if (sel) tText() else Color.Transparent)
+                                .clickable { onSelect(v) }.padding(horizontal = 4.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                label, color = if (sel) tInv() else tText(), fontSize = 13.sp,
+                                textAlign = TextAlign.Center,
+                                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                            )
+                        }
+                    }
+                    repeat(per - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -477,7 +485,7 @@ fun ColorRow(title: String, selected: Long, onSelect: (Long) -> Unit) {
         Text(title, color = tText(), fontSize = 15.sp)
         Spacer(Modifier.height(12.dp))
         Palette.chunked(6).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(bottom = 12.dp)) {
+            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                 row.forEach { c ->
                     val sel = c == selected
                     Box(
