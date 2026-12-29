@@ -66,7 +66,7 @@ private val Palette = listOf(
 
 @Composable
 fun SettingsScreen(
-    cfg: Cfg, tick: Int, popupDark: Boolean, onPopupDark: (Boolean) -> Unit,
+    visible: Boolean, cfg: Cfg, tick: Int, popupDark: Boolean, onPopupDark: (Boolean) -> Unit,
     onCfg: (Cfg) -> Unit, onBgPicked: () -> Unit, onClearBg: () -> Unit,
     onResetOrder: () -> Unit, onResetDock: () -> Unit,
     hidden: List<AppInfo>, onUnhide: (AppInfo) -> Unit, onFontPicked: () -> Unit, onClearFont: () -> Unit,
@@ -107,6 +107,7 @@ fun SettingsScreen(
         selectedCategory == "Jam & banner" && runCatching { clockBgFile(ctx).exists() }.getOrDefault(false)
     }
 
+    if (visible) {
     Box(
         Modifier.fillMaxSize().background(
             if (popupDark) Brush.linearGradient(listOf(Color(0xFF10151D), Color(0xFF1C2735), Color(0xFF111923)))
@@ -320,6 +321,7 @@ fun SettingsScreen(
         }
         if (showLockPreview) LockScreenPreview(onClose = { showLockPreview = false })
         if (showMultiPreview) MultitaskingPreview(onClose = { showMultiPreview = false })
+    }
     }
 }
 
