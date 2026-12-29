@@ -7,6 +7,7 @@ android {
     compileSdk = 34
     defaultConfig {
         applicationId = "com.hiono.launcher"
+        // Android 7.0 (API 24) is the minimum supported version.
         minSdk = 24
         targetSdk = 34
         versionCode = 6
