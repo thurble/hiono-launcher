@@ -124,6 +124,26 @@ fun SettingsScreen(
                 Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 44.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                if (selectedCategory == "Animasi") {
+                Section("Animasi perpindahan halaman") {
+                    SwitchRow("Aktifkan animasi halaman", cfg.pageAnimEnabled) {
+                        onCfg(cfg.copy(pageAnimEnabled = it))
+                    }
+                    ChipsRow(
+                        "Gaya perpindahan",
+                        listOf("Geser" to "slide", "Memudar" to "fade", "3D" to "3d", "Minimal" to "none"),
+                        cfg.pageAnimStyle,
+                    ) { onCfg(cfg.copy(pageAnimStyle = it)) }
+                    SliderRow("Kecepatan animasi", cfg.pageAnimDuration.toFloat(), 180f..600f, { "${it.roundToInt()} ms" }) {
+                        onCfg(cfg.copy(pageAnimDuration = it.roundToInt()))
+                    }
+                    Text(
+                        "Halaman aplikasi berikutnya tetap di luar layar sampai digeser. Pilihan ini mengatur efek saat berpindah halaman.",
+                        color = Color(0xFF53657B), fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+                }
                 if (selectedCategory == "Lainnya") {
                 Section("Launcher default") {
                     ActionRow(
@@ -294,6 +314,7 @@ private fun SettingsCategoryGrid(onSelect: (String) -> Unit) {
         Triple("Jam & banner", "Jam, tanggal, dan latar", "clock"),
         Triple("Teks", "Font dan label aplikasi", "text"),
         Triple("Layar kunci", "Kunci & multitasking", "lock"),
+        Triple("Animasi", "Efek geser dan transisi halaman", "motion"),
         Triple("Lainnya", "Default, susunan, dan info", "more"),
     )
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -334,6 +355,13 @@ private fun SettingsCategoryIcon(kind: String) {
             "clock" -> { drawCircle(tint, radius=size.width*.38f, style=androidx.compose.ui.graphics.drawscope.Stroke(sw)); drawLine(tint, Offset(size.width*.5f,size.height*.5f), Offset(size.width*.5f,size.height*.25f),sw); drawLine(tint, Offset(size.width*.5f,size.height*.5f), Offset(size.width*.70f,size.height*.60f),sw) }
             "text" -> { for (i in 0..2) drawLine(tint, Offset(size.width*.16f,size.height*(.25f+i*.25f)), Offset(size.width*.84f,size.height*(.25f+i*.25f)),sw, cap=androidx.compose.ui.graphics.StrokeCap.Round) }
             "lock" -> { drawRoundRect(tint, Offset(size.width*.2f,size.height*.42f), androidx.compose.ui.geometry.Size(size.width*.6f,size.height*.46f), androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()), style=androidx.compose.ui.graphics.drawscope.Stroke(sw)); drawArc(tint, 180f,180f,false,Offset(size.width*.32f,size.height*.12f),androidx.compose.ui.geometry.Size(size.width*.36f,size.height*.55f),style=androidx.compose.ui.graphics.drawscope.Stroke(sw)) }
+            "motion" -> {
+                drawLine(tint, Offset(size.width*.12f,size.height*.5f), Offset(size.width*.88f,size.height*.5f), sw, cap=androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(tint, Offset(size.width*.66f,size.height*.26f), Offset(size.width*.88f,size.height*.5f), sw, cap=androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(tint, Offset(size.width*.66f,size.height*.74f), Offset(size.width*.88f,size.height*.5f), sw, cap=androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(tint, Offset(size.width*.12f,size.height*.28f), Offset(size.width*.34f,size.height*.28f), sw, cap=androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(tint, Offset(size.width*.12f,size.height*.72f), Offset(size.width*.34f,size.height*.72f), sw, cap=androidx.compose.ui.graphics.StrokeCap.Round)
+            }
             else -> { drawCircle(tint, radius=size.width*.09f, center=Offset(size.width*.25f,size.height*.5f)); drawCircle(tint, radius=size.width*.09f, center=Offset(size.width*.5f,size.height*.5f)); drawCircle(tint, radius=size.width*.09f, center=Offset(size.width*.75f,size.height*.5f)) }
         }
     }
