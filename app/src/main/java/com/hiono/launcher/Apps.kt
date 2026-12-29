@@ -98,6 +98,9 @@ data class Cfg(
     val labelSize: Int = 11,
     val labelColor: Long = 0xFFFFFFFFL,
     val labelBold: Boolean = false,
+    val pageAnimEnabled: Boolean = true,
+    val pageAnimStyle: String = "slide",
+    val pageAnimDuration: Int = 320,
 )
 
 /** Tinggi kartu jam/banner (dp). Tidak pernah lebih kecil dari isi teksnya. */
@@ -277,6 +280,9 @@ class Prefs(ctx: Context) {
             labelSize = sp.getInt("labelSize", d.labelSize),
             labelColor = sp.getLong("labelColor", d.labelColor),
             labelBold = sp.getBoolean("labelBold", d.labelBold),
+            pageAnimEnabled = sp.getBoolean("pageAnimEnabled", d.pageAnimEnabled),
+            pageAnimStyle = sp.getString("pageAnimStyle", d.pageAnimStyle) ?: d.pageAnimStyle,
+            pageAnimDuration = sp.getInt("pageAnimDuration", d.pageAnimDuration),
         )
     }
 
@@ -296,6 +302,9 @@ class Prefs(ctx: Context) {
             .putBoolean("showClock", c.showClock).putString("font", c.font)
             .putInt("labelSize", c.labelSize).putLong("labelColor", c.labelColor)
             .putBoolean("labelBold", c.labelBold)
+            .putBoolean("pageAnimEnabled", c.pageAnimEnabled)
+            .putString("pageAnimStyle", c.pageAnimStyle)
+            .putInt("pageAnimDuration", c.pageAnimDuration)
             .apply()
     }
 }
