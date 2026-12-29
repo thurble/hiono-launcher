@@ -940,15 +940,16 @@ fun DrawerLayer(
 fun FolderIcon(app: AppInfo, size: Dp) {
     val ctx = LocalContext.current.applicationContext
     val list = LocalFolderApps.current[app.cls].orEmpty().take(9)
+    val iconShape = LocalIconShape.current
     val minis by produceState(emptyList<ImageBitmap>(), list.map { it.key }) {
         value = list.map { IconCache.get(ctx, it) }
     }
     val mini = size * 0.25f
     Box(
-        Modifier.size(size).clip(SquircleShape)
+        Modifier.size(size).clip(iconShape)
             .background(Color(0xFF3A3A3F).copy(.55f))
             .background(Brush.verticalGradient(listOf(Color.White.copy(.26f), Color.White.copy(.05f))))
-            .border(0.8.dp, Brush.verticalGradient(listOf(Color.White.copy(.5f), Color.White.copy(.08f))), SquircleShape)
+            .border(0.8.dp, Brush.verticalGradient(listOf(Color.White.copy(.5f), Color.White.copy(.08f))), iconShape)
             .padding(size * 0.1f),
     ) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
