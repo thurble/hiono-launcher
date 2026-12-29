@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -114,18 +115,44 @@ val LocalBlurOk = staticCompositionLocalOf { true }
 fun Modifier.safeBlur(radius: Dp): Modifier = if (Build.VERSION.SDK_INT >= 31) this.blur(radius) else this
 
 /**
- * Panel popup ala iOS liquid glass: pekat (minimal 80%), kilau di atas, rim terang tipis.
- * Opasitas rendah dari pemanggil lama otomatis dinaikkan supaya tidak tembus pandang.
+ * Panel popup ala iOS liquid glass, hanya hitam (mode gelap) atau putih (mode cerah).
+ * Hampir pekat supaya tidak ada isi layar yang tembus di belakangnya; kilau atas + rim tipis memberi kesan kaca.
  */
 @Composable
 fun Modifier.popupGlass(shape: Shape, opacity: Float = 0.92f): Modifier {
     val dark = LocalPopupDark.current
-    val base = if (dark) Color(0xFF182B40) else Color(0xFF6F9FD0)
-    val strength = opacity.coerceIn(0.7f, 0.96f) - 0.14f
+    val a = opacity.coerceIn(0.92f, 0.98f)
+    val base = if (dark) Color(0xFF0A0A0A) else Color.White
+    val top = if (dark) Color.White.copy(.16f) else Color.White
+    val mid = if (dark) Color.White.copy(.05f) else Color(0xFFEDEDED).copy(.55f)
+    val rimHi = if (dark) Color.White.copy(.55f) else Color.Black.copy(.20f)
+    val rimLo = if (dark) Color.White.copy(.10f) else Color.Black.copy(.05f)
+    val rimEnd = if (dark) Color.White.copy(.30f) else Color.Black.copy(.12f)
     return this.clip(shape)
-        .background(base.copy(strength))
-        .background(Brush.verticalGradient(listOf(Color.White.copy(if (dark) .20f else .52f), Color.White.copy(.13f), Color.Transparent)))
-        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.78f), Color.White.copy(.20f), Color.White.copy(.48f))), shape)
+        .background(base.copy(a))
+        .background(Brush.verticalGradient(listOf(top, mid, Color.Transparent)))
+        .border(1.dp, Brush.verticalGradient(listOf(rimHi, rimLo, rimEnd)), shape)
+}
+
+/** Warna teks/ikon di dalam popup & pengaturan: putih di mode gelap, hitam di mode cerah. */
+@Composable
+fun themeText(): Color = if (LocalPopupDark.current) Color.White else Color.Black
+
+@Composable
+fun themeSub(): Color = themeText().copy(.58f)
+
+/** Kebalikan warna teks, dipakai di atas isian tombol/chip terpilih. */
+@Composable
+fun themeInverse(): Color = if (LocalPopupDark.current) Color.Black else Color.White
+
+/** Kolom isian bersih untuk di dalam popup. */
+@Composable
+fun Modifier.fieldGlass(shape: Shape): Modifier {
+    val dark = LocalPopupDark.current
+    val tint = if (dark) Color.White else Color.Black
+    return this.clip(shape)
+        .background(tint.copy(if (dark) .12f else .07f))
+        .border(0.8.dp, tint.copy(if (dark) .28f else .16f), shape)
 }
 
 /**
@@ -154,24 +181,22 @@ fun Modifier.fadeEdges(top: Dp, bottom: Dp): Modifier = this
     }
 
 /**
- * Latar penuh & pekat untuk semua popup dan layar Pengaturan: gradien biru lembut + dua cahaya radial.
- * Tidak memakai blur sehingga aman di semua versi Android, dan tidak ada teks/ikon home yang tembus.
+ * Latar penuh & pekat untuk layar Pengaturan dan Tambah widget: hitam murni (gelap) atau putih murni (cerah),
+ * dengan kilau netral sangat tipis. Tidak memakai blur dan tidak ada isi home yang tembus.
  */
 @Composable
 fun LiquidBackdrop(modifier: Modifier = Modifier) {
     val dark = LocalPopupDark.current
-    val base = if (dark) listOf(Color(0xFF0E1622), Color(0xFF1A2C42), Color(0xFF111C2B))
-    else listOf(Color(0xFFDCEBFA), Color(0xFFBBD5F2), Color(0xFFEAF4FF))
-    val glowA = if (dark) Color(0xFF2F6FB5) else Color(0xFF75B9F5)
-    val glowB = if (dark) Color(0xFF5B4BB0) else Color(0xFF9A8BEF)
+    val base = if (dark) listOf(Color(0xFF000000), Color(0xFF0B0B0B), Color(0xFF000000))
+    else listOf(Color(0xFFFFFFFF), Color(0xFFF5F5F5), Color(0xFFFFFFFF))
+    val glow = if (dark) Color.White.copy(.07f) else Color.Black.copy(.05f)
     Canvas(modifier.fillMaxSize().noRipple { }) {
         drawRect(Brush.verticalGradient(base))
-        val ra = size.width * 0.75f
-        val ca = Offset(size.width * 0.95f, size.height * 0.16f)
-        drawCircle(Brush.radialGradient(listOf(glowA.copy(.55f), Color.Transparent), center = ca, radius = ra), radius = ra, center = ca)
-        val rb = size.width * 0.8f
-        val cb = Offset(size.width * 0.05f, size.height * 0.86f)
-        drawCircle(Brush.radialGradient(listOf(glowB.copy(.38f), Color.Transparent), center = cb, radius = rb), radius = rb, center = cb)
+        val ra = size.width * 0.8f
+        val ca = Offset(size.width * 0.95f, size.height * 0.12f)
+        drawCircle(Brush.radialGradient(listOf(glow, Color.Transparent), center = ca, radius = ra), radius = ra, center = ca)
+        val cb = Offset(size.width * 0.05f, size.height * 0.9f)
+        drawCircle(Brush.radialGradient(listOf(glow, Color.Transparent), center = cb, radius = ra), radius = ra, center = cb)
     }
 }
 
@@ -212,14 +237,16 @@ fun appFont(ctx: android.content.Context, name: String): FontFamily = when (name
     else -> FontFamily.SansSerif
 }
 
-private val Red = Color(0xFFFF453A)
+/** Aksi berbahaya tetap hitam/putih mengikuti tema (tanpa warna lain). */
+private val Destructive = Color.Unspecified
+private val EditBadge = Color(0xFF48484A)
 
 // ---------------------------------------------------------------- aplikasi utama
 
 @Composable
 fun HionoApp(
     apps: List<AppInfo>, drawerOpen: Boolean, tick: Int, widgets: WidgetController, blurOk: Boolean,
-    setDrawer: (Boolean) -> Unit, setBlur: (Int) -> Unit,
+    setDrawer: (Boolean) -> Unit, setBlur: (Int) -> Unit, setLightBars: (Boolean) -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx) }
@@ -291,6 +318,10 @@ fun HionoApp(
         snapshotFlow { (maxOf(pAnim.value, dimAnim.value) * 80f / 6f).roundToInt() * 6 }
             .distinctUntilChanged()
             .collect { setBlurNow(it) }
+    }
+    val lightBarsNow by rememberUpdatedState(setLightBars)
+    LaunchedEffect(showSettings, showPicker, popupDark) {
+        lightBarsNow((showSettings || showPicker) && !popupDark)
     }
     BackHandler(true) {
         when {
@@ -437,8 +468,8 @@ fun HionoApp(
         // Backdrop tunggal, pekat, untuk seluruh popup: tidak ada teks home yang terlihat di belakangnya.
         if (popup && !showSettings) {
             val blurred = blurOk && Build.VERSION.SDK_INT >= 31
-            val dim = if (blurred) (if (popupDark) .34f else .16f) else (if (popupDark) .55f else .40f)
-            Box(Modifier.fillMaxSize().noRipple { }.background(Color(0xFF0B1422).copy(dim)))
+            val dim = if (blurred) (if (popupDark) .50f else .34f) else (if (popupDark) .66f else .52f)
+            Box(Modifier.fillMaxSize().noRipple { }.background(Color.Black.copy(dim)))
         }
 
         AnimatedVisibility(
@@ -463,7 +494,7 @@ fun HionoApp(
             val acts = buildList<MenuAction> {
                 if (app.isFolder) {
                     add(MenuAction("Buka folder") { openFolder = app.cls })
-                    add(MenuAction("Hapus folder", Red) { deleteFolder(app.cls) })
+                    add(MenuAction("Hapus folder", Destructive) { deleteFolder(app.cls) })
                 } else {
                     add(MenuAction("Info aplikasi") {
                         go(android.content.Intent(
@@ -476,7 +507,7 @@ fun HionoApp(
                     if (owner != null) add(MenuAction("Keluarkan dari folder") { leaveFolder(app.key) })
                     else if (!pinned) add(MenuAction("Masukkan ke folder") { folderChooser = app })
                     add(MenuAction("Sembunyikan aplikasi") { hide(app.key) })
-                    add(MenuAction("Copot pemasangan", Red) {
+                    add(MenuAction("Copot pemasangan", Destructive) {
                         go(android.content.Intent(
                             android.content.Intent.ACTION_DELETE, android.net.Uri.parse("package:${app.pkg}"),
                         ))
@@ -626,6 +657,7 @@ fun StandardHome(
 ) {
     val bounds = remember { HashMap<String, Rect>() }
     val pageScope = rememberCoroutineScope()
+    val slots = remember { HashMap<String, Rect>() }
     var dockRect by remember { mutableStateOf<Rect?>(null) }
     var dragApp by remember { mutableStateOf<AppInfo?>(null) }
     var dragFromDock by remember { mutableStateOf(false) }
@@ -663,7 +695,7 @@ fun StandardHome(
     val finishRef by rememberUpdatedState(finishDrop)
 
     val density = LocalDensity.current
-    val edgePx = with(density) { 56.dp.toPx() }
+    val edgePx = with(density) { 36.dp.toPx() }
     val edge by remember {
         derivedStateOf {
             if (dragApp == null) 0 else if (dragPos.x < edgePx) -1 else if (dragPos.x > rootW - edgePx) 1 else 0
@@ -673,12 +705,15 @@ fun StandardHome(
         derivedStateOf {
             val a = dragApp
             if (a == null || !dragMoved || dockRect?.contains(dragPos) == true) null
-            else bounds.entries.firstOrNull { it.key != a.key && it.value.deflate(minOf(it.value.width, it.value.height) * 0.22f).contains(dragPos) }?.key
+            else slots.entries.firstOrNull {
+                it.key != a.key && it.key in restKeys.value &&
+                    it.value.deflate(minOf(it.value.width, it.value.height) * 0.22f).contains(dragPos)
+            }?.key
         }
     }
     LaunchedEffect(hoverKey) {
         val k = hoverKey ?: return@LaunchedEffect
-        delay(90)
+        delay(120)
         val a = dragApp ?: return@LaunchedEffect
         if (k in restKeys.value) reorderNow.value(a.key, k)
     }
@@ -808,7 +843,7 @@ fun StandardHome(
                                 IconGrid(
                                     list = pages.getOrElse(i) { emptyList() }, cfg = cfg, cellH = cellH,
                                     onLaunch = launchGuard, onBadge = onMenu, bounds = bounds, dragKey = dragApp?.key,
-                                    onHold = { a, pos -> startDrag(a, false, pos) },
+                                    onHold = { a, pos -> startDrag(a, false, pos) }, slots = slots,
                                 )
                             }
                             ctl.items.filter { it.page == i }.forEach { wi ->
@@ -871,7 +906,7 @@ private fun Modifier.slideTo(target: IntOffset): Modifier {
 fun IconGrid(
     list: List<AppInfo?>, cfg: Cfg, cellH: Dp, onLaunch: (AppInfo) -> Unit, onBadge: (AppInfo) -> Unit,
     bounds: MutableMap<String, Rect>, dragKey: String?, onHold: (AppInfo, Offset) -> Unit,
-    modifier: Modifier = Modifier,
+    slots: MutableMap<String, Rect>? = null, modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val cellW = maxWidth / cfg.cols
@@ -882,7 +917,34 @@ fun IconGrid(
         val cw = with(dens) { cellW.roundToPx() }
         val ch = with(dens) { cellH.roundToPx() }
         val rowsUsed = (list.size + cfg.cols - 1) / cfg.cols
-        Box(Modifier.fillMaxWidth().height(cellH * rowsUsed)) {
+        // Slot tetap (tanpa animasi) dipakai untuk mendeteksi sasaran drop, supaya ikon yang sedang meluncur
+        // tidak dikira sasaran dan memicu susun ulang yang melompat ke atas.
+        val origin = remember { FloatArray(3) { 1f } }
+        val listNow by rememberUpdatedState(list)
+        val colsNow by rememberUpdatedState(cfg.cols)
+        val fillSlots: () -> Unit = {
+            val sm = slots
+            if (sm != null) listNow.forEachIndexed { i, a ->
+                if (a != null) {
+                    val sc = origin[2]
+                    val l = origin[0] + (i % colsNow) * cw * sc
+                    val t = origin[1] + (i / colsNow) * ch * sc
+                    sm[a.key] = Rect(l, t, l + cw * sc, t + ch * sc)
+                }
+            }
+        }
+        SideEffect { fillSlots() }
+        DisposableEffect(Unit) {
+            onDispose { slots?.let { sm -> listNow.forEach { a -> if (a != null) sm.remove(a.key) } } }
+        }
+        Box(
+            Modifier.fillMaxWidth().height(cellH * rowsUsed).onGloballyPositioned { c ->
+                val b = c.boundsInRoot()
+                origin[0] = b.left; origin[1] = b.top
+                origin[2] = if (c.size.width > 0) b.width / c.size.width else 1f
+                fillSlots()
+            },
+        ) {
             list.forEachIndexed { i, a ->
                 if (a != null) {
                     key(a.key) {
@@ -986,7 +1048,7 @@ fun ClockCard(cfg: Cfg, bg: ImageBitmap?, edit: Boolean, onSettings: () -> Unit,
             Box(Modifier.matchParentSize().border(1.5.dp, Color.White.copy(.85f), shape))
             Box(
                 Modifier.align(Alignment.TopStart).padding(8.dp).size(28.dp).clip(CircleShape)
-                    .background(Red).clickable { onRemove() },
+                    .background(EditBadge).border(1.dp, Color.White.copy(.6f), CircleShape).clickable { onRemove() },
                 contentAlignment = Alignment.Center,
             ) { ModernGlyph("close", Color.White, 12.dp) }
         } else {
@@ -1022,7 +1084,7 @@ fun DrawerLayer(
             }
             // saat ada popup di atas drawer, drawer ikut di-blur (hanya diam, jadi murah)
             .then(if (blurred) Modifier.safeBlur(20.dp) else Modifier)
-            .background(Color(0xFF0B1422).copy(.42f))
+            .background(Color.Black.copy(.48f))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .windowInsetsPadding(WindowInsets.systemBars)
             .imePadding(),
@@ -1085,26 +1147,28 @@ fun DrawerLayer(
 fun FolderIcon(app: AppInfo, size: Dp) {
     val ctx = LocalContext.current.applicationContext
     val list = LocalFolderApps.current[app.cls].orEmpty().take(9)
-    // Ikon folder selalu memakai sudut membulat, tidak ikut opsi kotak pada ikon biasa.
     val iconShape = RoundedCornerShape(22.dp)
     val minis by produceState(emptyList<ImageBitmap>(), list.map { it.key }) {
         value = list.map { IconCache.get(ctx, it) }
     }
-    val mini = size * 0.25f
+    val pad = size * 0.12f
+    val mini = size * 0.22f
+    // ikon mini dipotong membulat rapi (bukan kotak) dengan jarak sama rata
+    val miniShape = RoundedCornerShape(mini * 0.3f)
     Box(
         Modifier.size(size).clip(iconShape)
-            .background(Color(0xFF3A3A3F).copy(.55f))
-            .background(Brush.verticalGradient(listOf(Color.White.copy(.26f), Color.White.copy(.05f))))
-            .border(0.8.dp, Brush.verticalGradient(listOf(Color.White.copy(.5f), Color.White.copy(.08f))), iconShape)
-            .padding(size * 0.1f),
+            .background(Color.Black.copy(.38f))
+            .background(Brush.verticalGradient(listOf(Color.White.copy(.30f), Color.White.copy(.08f))))
+            .border(0.8.dp, Brush.verticalGradient(listOf(Color.White.copy(.55f), Color.White.copy(.10f))), iconShape)
+            .padding(pad),
     ) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
             for (r in 0 until 3) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     for (c in 0 until 3) {
-                        Box(Modifier.size(mini)) {
+                        Box(Modifier.size(mini).clip(miniShape)) {
                             minis.getOrNull(r * 3 + c)?.let {
-                                Image(it, null, Modifier.fillMaxSize().clip(RoundedCornerShape(4.dp)))
+                                Image(it, null, Modifier.fillMaxSize(), filterQuality = FilterQuality.Medium)
                             }
                         }
                     }
@@ -1215,14 +1279,14 @@ fun AppIcon(
                 app.label, color = lbl.color, fontSize = lbl.size.sp, maxLines = 1,
                 fontWeight = if (lbl.bold) FontWeight.SemiBold else FontWeight.Medium,
                 overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                style = TextStyle(shadow = Shadow(Color.Black.copy(.6f), Offset(0f, 1f), 4f)),
+                style = TextStyle(shadow = if (lbl.color.luminance() > 0.5f) Shadow(Color.Black.copy(.6f), Offset(0f, 1f), 4f) else null),
                 modifier = Modifier.padding(horizontal = 2.dp),
             )
         }
     }
 }
 
-class MenuAction(val text: String, val color: Color = Color.White, val run: () -> Unit)
+class MenuAction(val text: String, val color: Color = Color.Unspecified, val run: () -> Unit)
 
 private fun Modifier.noRipple(onClick: () -> Unit): Modifier = composed {
     clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClick() }
@@ -1251,7 +1315,7 @@ fun AppMenu(app: AppInfo, actions: List<MenuAction>, onDismiss: () -> Unit) {
                 AppIcon(app, 44.dp, false, {}, {})
                 Spacer(Modifier.width(12.dp))
                 Text(
-                    app.label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                    app.label, color = themeText(), fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -1330,17 +1394,17 @@ fun AddMenu(onWidget: () -> Unit, onFolder: () -> Unit, onClose: () -> Unit) {
                 Modifier.fillMaxWidth().clickable(onClick = onWidget).padding(horizontal = 16.dp, vertical = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ModernGlyph("widgets", Color(0xFF0A84FF), 18.dp)
+                ModernGlyph("widgets", themeText(), 18.dp)
                 Spacer(Modifier.width(12.dp))
-                Text("Tambah widget", color = Color.White, fontSize = 15.sp)
+                Text("Tambah widget", color = themeText(), fontSize = 15.sp)
             }
             Row(
                 Modifier.fillMaxWidth().clickable(onClick = onFolder).padding(horizontal = 16.dp, vertical = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ModernGlyph("folder", Color(0xFF0A84FF), 18.dp)
+                ModernGlyph("folder", themeText(), 18.dp)
                 Spacer(Modifier.width(12.dp))
-                Text("Folder baru", color = Color.White, fontSize = 15.sp)
+                Text("Folder baru", color = themeText(), fontSize = 15.sp)
             }
         }
     }
@@ -1362,10 +1426,7 @@ fun FolderView(
         Column(
             Modifier.padding(horizontal = 22.dp).fillMaxWidth()
                 .graphicsLayer { scaleX = 0.7f + 0.3f * t; scaleY = 0.7f + 0.3f * t }
-                // Permukaan panel hampir opak agar ikon dan teks home tidak tampak menembus.
-                .clip(RoundedCornerShape(36.dp))
-                .background(if (LocalPopupDark.current) Color(0xFF101B2A) else Color(0xFFE7F1FC))
-                .popupGlass(RoundedCornerShape(36.dp), 0.96f)
+                .popupGlass(RoundedCornerShape(36.dp), 0.9f)
                 .noRipple {}
                 .padding(18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1373,31 +1434,36 @@ fun FolderView(
             BasicTextField(
                 value = name, onValueChange = { name = it; onRename(it) }, singleLine = true,
                 textStyle = TextStyle(
-                    color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                    color = themeText(), fontSize = 22.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
                 ),
-                cursorBrush = SolidColor(Color.White),
+                cursorBrush = SolidColor(themeText()),
                 modifier = Modifier.fillMaxWidth(),
                 decorationBox = { inner ->
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        if (name.isEmpty()) Text("Nama folder", color = Color.White.copy(.4f), fontSize = 22.sp)
+                        if (name.isEmpty()) Text("Nama folder", color = themeText().copy(.4f), fontSize = 22.sp)
                         inner()
                     }
                 },
             )
-            Spacer(Modifier.height(14.dp))
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                apps.chunked(3).forEach { row ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                        row.forEach { a ->
-                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                AppIcon(a, 56.dp, true, { onLaunch(a) }, { onLong(a) })
+            Spacer(Modifier.height(6.dp))
+            CompositionLocalProvider(LocalLabel provides LabelStyle(11, themeText(), false)) {
+                Column(
+                    Modifier.heightIn(max = 420.dp).fadeEdges(14.dp, 14.dp).verticalScroll(rememberScrollState())
+                        .padding(vertical = 14.dp),
+                ) {
+                    apps.chunked(3).forEach { row ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                            row.forEach { a ->
+                                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                    AppIcon(a, 56.dp, true, { onLaunch(a) }, { onLong(a) })
+                                }
                             }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                         }
-                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
-                }
-                if (apps.isEmpty()) {
-                    Text("Folder kosong", color = Color.White.copy(.6f), fontSize = 14.sp, modifier = Modifier.padding(20.dp))
+                    if (apps.isEmpty()) {
+                        Text("Folder kosong", color = themeSub(), fontSize = 14.sp, modifier = Modifier.padding(20.dp))
+                    }
                 }
             }
         }
@@ -1417,21 +1483,22 @@ fun FolderEditor(candidates: List<AppInfo>, onCreate: (String, List<String>) -> 
             Modifier.padding(horizontal = 20.dp).fillMaxWidth().popupGlass(RoundedCornerShape(28.dp), 0.94f)
                 .noRipple {}.padding(16.dp)
         ) {
-            Text("Folder baru", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text("Folder baru", color = themeText(), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(10.dp))
             Box(
-                Modifier.fillMaxWidth().height(42.dp).glass(RoundedCornerShape(21.dp), 0.16f).padding(horizontal = 16.dp),
+                Modifier.fillMaxWidth().height(42.dp).fieldGlass(RoundedCornerShape(21.dp)).padding(horizontal = 16.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 BasicTextField(
                     value = name, onValueChange = { name = it }, singleLine = true,
-                    textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
-                    cursorBrush = SolidColor(Color.White), modifier = Modifier.fillMaxWidth(),
+                    textStyle = TextStyle(color = themeText(), fontSize = 16.sp),
+                    cursorBrush = SolidColor(themeText()), modifier = Modifier.fillMaxWidth(),
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            Text("Pilih aplikasi (${sel.size})", color = Color.White.copy(.6f), fontSize = 12.sp)
-            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+            Spacer(Modifier.height(10.dp))
+            Text("Pilih aplikasi (${sel.size})", color = themeSub(), fontSize = 12.sp)
+            Spacer(Modifier.height(4.dp))
+            Column(Modifier.heightIn(max = 360.dp).fadeEdges(10.dp, 14.dp).verticalScroll(rememberScrollState()).padding(vertical = 10.dp)) {
                 candidates.forEach { a ->
                     val on = a.key in sel
                     val toggle = { sel = if (on) sel - a.key else sel + a.key }
@@ -1441,29 +1508,29 @@ fun FolderEditor(candidates: List<AppInfo>, onCreate: (String, List<String>) -> 
                     ) {
                         AppIcon(a, 38.dp, false, { toggle() }, {})
                         Spacer(Modifier.width(12.dp))
-                        Text(a.label, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                        Text(a.label, color = themeText(), fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1)
                         Box(
                             Modifier.size(22.dp).clip(CircleShape)
-                                .background(if (on) Color(0xFF0A84FF) else Color.Transparent)
-                                .border(1.5.dp, if (on) Color(0xFF0A84FF) else Color.White.copy(.5f), CircleShape),
+                                .background(if (on) themeText() else Color.Transparent)
+                                .border(1.5.dp, if (on) themeText() else themeText().copy(.5f), CircleShape),
                             contentAlignment = Alignment.Center,
-                        ) { if (on) ModernGlyph("check", Color.White, 13.dp) }
+                        ) { if (on) ModernGlyph("check", themeInverse(), 13.dp) }
                     }
                 }
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
-                    Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp)).background(Color.White.copy(.14f))
+                    Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp)).background(themeText().copy(.12f))
                         .clickable { onClose() },
                     contentAlignment = Alignment.Center,
-                ) { Text("Batal", color = Color.White, fontSize = 15.sp) }
+                ) { Text("Batal", color = themeText(), fontSize = 15.sp) }
                 Box(
                     Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp))
-                        .background(if (sel.isEmpty()) Color.White.copy(.3f) else Color.White.copy(.92f))
+                        .background(if (sel.isEmpty()) themeText().copy(.25f) else themeText())
                         .clickable(enabled = sel.isNotEmpty()) { onCreate(name, sel) },
                     contentAlignment = Alignment.Center,
-                ) { Text("Buat", color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
+                ) { Text("Buat", color = themeInverse(), fontSize = 15.sp, fontWeight = FontWeight.Medium) }
             }
         }
     }
@@ -1478,21 +1545,28 @@ fun FolderChooser(
             Modifier.width(280.dp).popupGlass(RoundedCornerShape(28.dp), 0.94f).noRipple {}.padding(vertical = 10.dp)
         ) {
             Text(
-                "Masukkan ${app.label} ke...", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                "Masukkan ${app.label} ke...", color = themeText(), fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(16.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.heightIn(max = 320.dp).fadeEdges(8.dp, 8.dp).verticalScroll(rememberScrollState())) {
                 folders.forEach { f -> MenuItem(f.name) { onPick(f) } }
             }
-            Row(Modifier.fillMaxWidth().clickable { onNew() }.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) { ModernGlyph("plus", Color(0xFF0A84FF), 16.dp); Spacer(Modifier.width(10.dp)); Text("Folder baru", color = Color(0xFF0A84FF), fontSize = 16.sp) }
+            Row(
+                Modifier.fillMaxWidth().clickable { onNew() }.padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ModernGlyph("plus", themeText(), 16.dp)
+                Spacer(Modifier.width(10.dp))
+                Text("Folder baru", color = themeText(), fontSize = 16.sp)
+            }
         }
     }
 }
 
 @Composable
-fun MenuItem(text: String, color: Color = Color.White, onClick: () -> Unit) {
+fun MenuItem(text: String, color: Color = Color.Unspecified, onClick: () -> Unit) {
     Text(
-        text, color = color, fontSize = 16.sp,
+        text, color = if (color == Color.Unspecified) themeText() else color, fontSize = 16.sp,
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 14.dp),
     )

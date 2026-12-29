@@ -88,6 +88,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -341,19 +342,20 @@ private val FMT_24 = DateTimeFormatter.ofPattern("HH:mm")
 @Composable
 private fun Text2(
     s: String, modifier: Modifier = Modifier, size: Int = 15, weight: FontWeight = FontWeight.Normal,
-    color: Color = Color.White, align: TextAlign? = null,
+    color: Color = Color.Unspecified, align: TextAlign? = null,
 ) {
     androidx.compose.material3.Text(
-        s, modifier = modifier, color = color, fontSize = size.sp, fontWeight = weight, textAlign = align,
+        s, modifier = modifier, color = if (color == Color.Unspecified) Color.White else color,
+        fontSize = size.sp, fontWeight = weight, textAlign = align,
     )
 }
 
 @Composable
 private fun Pill(label: String, onClick: () -> Unit) {
     Box(
-        Modifier.height(34.dp).glass(RoundedCornerShape(17.dp)).clickable { onClick() }.padding(horizontal = 14.dp),
+        Modifier.height(34.dp).fieldGlass(RoundedCornerShape(17.dp)).clickable { onClick() }.padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
-    ) { Text2(label, size = 13) }
+    ) { Text2(label, size = 13, color = themeText()) }
 }
 
 @Composable
@@ -436,7 +438,7 @@ fun WidgetFrame(
             // hapus
             Box(
                 Modifier.align(Alignment.TopStart).padding(6.dp).size(28.dp).clip(CircleShape)
-                    .background(Color(0xFFFF453A)).clickable { ctl.remove(item) },
+                    .background(Color(0xFF48484A)).border(1.dp, Color.White.copy(.6f), CircleShape).clickable { ctl.remove(item) },
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Filled.Close, contentDescription = "Hapus widget", tint = Color.White, modifier = Modifier.size(15.dp)) }
             // konfigurasi ulang widget sistem (bila didukung)
@@ -583,7 +585,7 @@ private fun DateWidget(item: WidgetItem) {
     CustomCard(item) {
         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
             androidx.compose.material3.Text(
-                now.format(FMT_DAY).uppercase(), color = Color(0xFFFF6B6B), fontSize = 12.sp,
+                now.format(FMT_DAY).uppercase(), color = c.copy(alpha = .7f), fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold, maxLines = 1,
             )
             androidx.compose.material3.Text(
@@ -623,7 +625,7 @@ private fun BatteryWidget(item: WidgetItem) {
             Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(c.copy(alpha = .22f))) {
                 Box(
                     Modifier.fillMaxHeight().fillMaxWidth(bat.first / 100f).clip(RoundedCornerShape(4.dp))
-                        .background(if (bat.first <= 20 && !bat.second) Color(0xFFFF453A) else Color(0xFF30D158))
+                        .background(c.copy(alpha = if (bat.first <= 20 && !bat.second) .55f else .95f))
                 )
             }
             Spacer(Modifier.height(4.dp))
@@ -690,8 +692,8 @@ private fun AnalogWidget(item: WidgetItem) {
             val secDeg = now.second * 6.0
             drawHand(hourDeg, r * 0.50f, 6f, c)
             drawHand(minDeg, r * 0.74f, 4f, c)
-            drawHand(secDeg, r * 0.82f, 2f, Color(0xFFFF6B6B))
-            drawCircle(Color(0xFFFF6B6B), radius = 5f, center = center)
+            drawHand(secDeg, r * 0.82f, 2f, c.copy(alpha = .6f))
+            drawCircle(c, radius = 5f, center = center)
         }
     }
 }
@@ -730,7 +732,7 @@ private fun UsageRow(label: String, used: Long, total: Long, c: Color) {
         Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)).background(c.copy(alpha = .22f))) {
             Box(
                 Modifier.fillMaxHeight().fillMaxWidth(f).clip(RoundedCornerShape(4.dp))
-                    .background(if (f > 0.9f) Color(0xFFFF453A) else Color(0xFF0A84FF))
+                    .background(c.copy(alpha = if (f > 0.9f) .55f else .95f))
             )
         }
     }
@@ -789,13 +791,13 @@ private fun TodoWidget(item: WidgetItem, ctl: WidgetController) {
                     ) {
                         Box(
                             Modifier.size(20.dp).clip(CircleShape)
-                                .background(if (done) Color(0xFF30D158) else Color.Transparent)
-                                .border(1.5.dp, if (done) Color(0xFF30D158) else c.copy(alpha = .6f), CircleShape)
+                                .background(if (done) c else Color.Transparent)
+                                .border(1.5.dp, if (done) c else c.copy(alpha = .6f), CircleShape)
                                 .clickable {
                                     rows = rows.mapIndexed { n, r -> if (n == i) (!r.first to r.second) else r }
                                 },
                             contentAlignment = Alignment.Center,
-                        ) { if (done) Icon(Icons.Filled.Check, contentDescription = "Selesai", tint = Color.White, modifier = Modifier.size(13.dp)) }
+                        ) { if (done) Icon(Icons.Filled.Check, contentDescription = "Selesai", tint = if (c.luminance() > 0.5f) Color.Black else Color.White, modifier = Modifier.size(13.dp)) }
                         Spacer(Modifier.width(10.dp))
                         BasicTextField(
                             value = row.second,
@@ -910,43 +912,44 @@ fun WidgetPicker(
         if (t.isEmpty()) rows else rows.filter { it.label.contains(t, true) || it.appLabel.contains(t, true) }
     }
     Box(
-        Modifier.fillMaxSize().liquidScrim(0.16f)
+        Modifier.fillMaxSize()
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
     ) {
+        LiquidBackdrop()
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).imePadding()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text2("Tambah widget", Modifier.weight(1f), 24, FontWeight.SemiBold)
+                Text2("Tambah widget", Modifier.weight(1f), 24, FontWeight.SemiBold, themeText())
                 Pill("Tutup", onClose)
             }
             Row(
                 Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp).fillMaxWidth().height(44.dp)
-                    .glass(RoundedCornerShape(22.dp), 0.16f).padding(horizontal = 16.dp),
+                    .fieldGlass(RoundedCornerShape(22.dp)).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BasicTextField(
                     value = q, onValueChange = { q = it }, singleLine = true,
-                    textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
-                    cursorBrush = SolidColor(Color.White),
+                    textStyle = TextStyle(color = themeText(), fontSize = 15.sp),
+                    cursorBrush = SolidColor(themeText()),
                     modifier = Modifier.fillMaxWidth(),
                     decorationBox = { inner ->
-                        if (q.isEmpty()) Text2("Cari widget", color = Color.White.copy(.55f))
+                        if (q.isEmpty()) Text2("Cari widget", color = themeText().copy(.55f))
                         inner()
                     },
                 )
             }
             LazyColumn(
-                Modifier.weight(1f).padding(horizontal = 16.dp),
+                Modifier.weight(1f).padding(horizontal = 16.dp).fadeEdges(10.dp, 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 28.dp),
+                contentPadding = PaddingValues(top = 10.dp, bottom = 32.dp),
             ) {
                 if (clockOption && (t.isEmpty() || "jam banner".contains(t, true))) {
                     item { PickRow("Jam & banner", "Kartu jam bawaan layar utama", null) { onAddClock(); onClose() } }
                 }
                 if (customShown.isNotEmpty()) {
-                    item { Text2("WIDGET HIONO", Modifier.padding(start = 8.dp), 12, color = Color.White.copy(.6f)) }
+                    item { Text2("WIDGET HIONO", Modifier.padding(start = 8.dp), 12, color = themeSub()) }
                     items(customShown) { (kind, title, desc) ->
                         PickRow(title, desc, null) { ctl.addCustom(kind, page, topY); onClose() }
                     }
@@ -954,7 +957,7 @@ fun WidgetPicker(
                 item {
                     Text2(
                         "WIDGET BAWAAN HP & APLIKASI (${rowsShown.size})",
-                        Modifier.padding(start = 8.dp, top = 10.dp), 12, color = Color.White.copy(.6f),
+                        Modifier.padding(start = 8.dp, top = 10.dp), 12, color = themeSub(),
                     )
                 }
                 items(rowsShown) { r ->
@@ -968,7 +971,7 @@ fun WidgetPicker(
 @Composable
 private fun PickRow(title: String, sub: String, img: ImageBitmap?, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().popupGlass(RoundedCornerShape(18.dp), 0.55f).clickable { onClick() }.padding(12.dp),
+        Modifier.fillMaxWidth().popupGlass(RoundedCornerShape(18.dp), 0.92f).clickable { onClick() }.padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (img != null) {
@@ -979,10 +982,10 @@ private fun PickRow(title: String, sub: String, img: ImageBitmap?, onClick: () -
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text2(title, size = 15, weight = FontWeight.Medium)
-            Text2(sub, size = 12, color = Color.White.copy(.65f))
+            Text2(title, size = 15, weight = FontWeight.Medium, color = themeText())
+            Text2(sub, size = 12, color = themeSub())
         }
-        Icon(Icons.Filled.Add, contentDescription = "Tambah widget", modifier = Modifier.size(22.dp), tint = Color.White.copy(.8f))
+        Icon(Icons.Filled.Add, contentDescription = "Tambah widget", modifier = Modifier.size(22.dp), tint = themeText().copy(.8f))
     }
 }
 
@@ -1023,17 +1026,17 @@ fun WidgetStyleDialog(item: WidgetItem, onChange: (WidgetItem) -> Unit, onClose:
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                 .padding(vertical = 14.dp),
         ) {
-            Text2("Gaya widget", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), 18, FontWeight.SemiBold)
+            Text2("Gaya widget", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), 18, FontWeight.SemiBold, themeText())
             ColorRow("Warna teks", cur.color) { cur = cur.copy(color = it); onChange(cur) }
             SliderRow("Kepekatan latar", cur.bgAlpha * 100f, 0f..95f, { "${it.roundToInt()}%" }) {
                 cur = cur.copy(bgAlpha = it / 100f); onChange(cur)
             }
             Box(
                 Modifier.align(Alignment.End).padding(end = 16.dp, top = 6.dp).height(36.dp)
-                    .clip(RoundedCornerShape(18.dp)).background(Color.White.copy(.92f))
+                    .clip(RoundedCornerShape(18.dp)).background(themeText())
                     .clickable { onClose() }.padding(horizontal = 22.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text2("Selesai", size = 14, color = Color.Black, weight = FontWeight.Medium) }
+            ) { Text2("Selesai", size = 14, color = themeInverse(), weight = FontWeight.Medium) }
         }
     }
 }

@@ -22,6 +22,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -135,11 +137,11 @@ fun SettingsScreen(
                     Modifier.height(36.dp).settingsGlass(RoundedCornerShape(18.dp)).clickable { if (selectedCategory != null) selectedCategory = null else onClose() }
                         .padding(horizontal = 18.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text(if (selectedCategory != null) "Kembali" else "Selesai", color = tAccent(), fontSize = 14.sp) }
+                ) { Text(if (selectedCategory != null) "Kembali" else "Selesai", color = tText(), fontSize = 14.sp, fontWeight = FontWeight.Medium) }
             }
             AnimatedContent(
                 targetState = selectedCategory,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.weight(1f).fillMaxWidth().fadeEdges(14.dp, 28.dp),
                 transitionSpec = {
                     val dur = 340
                     val ease = FastOutSlowInEasing
@@ -150,19 +152,19 @@ fun SettingsScreen(
                         (slideInHorizontally(tween(dur, easing = ease)) { -it / 3 } + fadeIn(tween(dur))) togetherWith
                             (slideOutHorizontally(tween(dur, easing = ease)) { it } + fadeOut(tween(dur / 2)))
                     }
-                    t.using(SizeTransform(clip = true))
+                    t.using(SizeTransform(clip = false))
                 },
                 label = "settingsNav",
             ) { cat ->
                 if (cat == null) {
                     Column(Modifier.fillMaxSize()) { SettingsList(onSelect = { selectedCategory = it }) }
                 } else Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 44.dp),
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 14.dp, bottom = 44.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                 if (cat == "Tema") {
                 Section("Tema") {
-                    ChipsRow("Popup & pengaturan", listOf("Cerah" to false, "Gelap" to true), popupDark, onPopupDark)
+                    ChipsRow("Mode tampilan", listOf("Cerah (putih)" to false, "Gelap (hitam)" to true), popupDark, onPopupDark)
                 }
                 }
                 if (cat == "Animasi") {
@@ -306,7 +308,7 @@ fun SettingsScreen(
                 if (cat == "Tentang") {
                 Section("Tentang") {
                     Text(
-                        "Hiono Launcher 1.5", color = tText(), fontSize = 16.sp, fontWeight = FontWeight.Medium,
+                        "Hiono Launcher 1.6", color = tText(), fontSize = 16.sp, fontWeight = FontWeight.Medium,
                         textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
                     )
                     Text(
@@ -324,9 +326,10 @@ fun SettingsScreen(
 }
 
 
-@Composable private fun tText(): Color = if (LocalPopupDark.current) Color(0xFFF2F6FB) else Color(0xFF243B55)
-@Composable private fun tSub(): Color = if (LocalPopupDark.current) Color(0xFFB4C4D8) else Color(0xFF526B86)
-@Composable private fun tAccent(): Color = if (LocalPopupDark.current) Color(0xFFDCEBFA) else Color(0xFF24466A)
+@Composable private fun tText(): Color = if (LocalPopupDark.current) Color.White else Color.Black
+@Composable private fun tSub(): Color = tText().copy(.58f)
+@Composable private fun tInv(): Color = if (LocalPopupDark.current) Color.Black else Color.White
+@Composable private fun tFill(a: Float): Color = tText().copy(a)
 
 @Composable
 private fun ColumnScope.SettingsList(onSelect: (String) -> Unit) {
@@ -344,7 +347,7 @@ private fun ColumnScope.SettingsList(onSelect: (String) -> Unit) {
         ),
     )
     Column(
-        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         groups.forEach { (title, items) ->
@@ -358,7 +361,7 @@ private fun ColumnScope.SettingsList(onSelect: (String) -> Unit) {
                     ) {
                         Box(
                             Modifier.size(38.dp).clip(RoundedCornerShape(11.dp))
-                                .background(Color.White.copy(if (LocalPopupDark.current) .10f else .42f)),
+                                .background(tFill(if (LocalPopupDark.current) .12f else .07f)),
                             contentAlignment = Alignment.Center,
                         ) { SettingsCategoryIcon(kind) }
                         Spacer(Modifier.width(14.dp))
@@ -377,7 +380,7 @@ private fun ColumnScope.SettingsList(onSelect: (String) -> Unit) {
 
 @Composable
 private fun SettingsCategoryIcon(kind: String) {
-    val tint = if (LocalPopupDark.current) Color(0xFF8CC4FF) else Color(0xFF2F6FB0)
+    val tint = tText()
     Canvas(Modifier.size(26.dp)) {
         val sw = 2.2.dp.toPx()
         when (kind) {
@@ -411,10 +414,15 @@ private fun SettingsCategoryIcon(kind: String) {
 @Composable
 private fun Modifier.settingsGlass(shape: RoundedCornerShape): Modifier {
     val dark = LocalPopupDark.current
+    val base = if (dark) Color(0xFF141414) else Color(0xFFF2F2F2)
+    val top = if (dark) Color.White.copy(.10f) else Color.White
+    val mid = if (dark) Color.White.copy(.03f) else Color.White.copy(.35f)
+    val rimA = if (dark) Color.White.copy(.34f) else Color.Black.copy(.12f)
+    val rimB = if (dark) Color.White.copy(.10f) else Color.Black.copy(.05f)
     return this.clip(shape)
-        .background((if (dark) Color(0xFF20364D) else Color(0xFF9BC4E9)).copy(.88f))
-        .background(Brush.verticalGradient(listOf(Color.White.copy(if (dark) .20f else .56f), Color.White.copy(.12f), Color.Transparent)))
-        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.82f), Color.White.copy(.24f))), shape)
+        .background(base)
+        .background(Brush.verticalGradient(listOf(top, mid, Color.Transparent)))
+        .border(1.dp, Brush.verticalGradient(listOf(rimA, rimB)), shape)
 }
 
 @Composable
@@ -431,25 +439,32 @@ fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun <T> ChipsRow(title: String, options: List<Pair<String, T>>, selected: T, onSelect: (T) -> Unit) {
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
         Text(title, color = tText(), fontSize = 15.sp)
-        Spacer(Modifier.height(8.dp))
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        Spacer(Modifier.height(10.dp))
+        // Pilihan membungkus ke baris berikutnya, jadi tidak ada chip yang terpotong di tepi layar.
+        FlowRow(
+            Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             options.forEach { (label, v) ->
                 val sel = v == selected
+                val shape = RoundedCornerShape(20.dp)
                 Box(
-                    Modifier.widthIn(min = 68.dp).heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp))
-                        .background(if (sel) Color.White.copy(.94f) else Color(0xFF6C8BAE).copy(.20f))
-                        .border(1.dp, if (sel) Color.White else Color.White.copy(.30f), RoundedCornerShape(20.dp))
-                        .clickable { onSelect(v) }.padding(horizontal = 14.dp),
+                    Modifier.heightIn(min = 38.dp).clip(shape)
+                        .background(if (sel) tText() else tFill(.09f))
+                        .border(1.dp, if (sel) tText() else tFill(.22f), shape)
+                        .clickable { onSelect(v) }.padding(horizontal = 16.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(label, color = if (sel) Color(0xFF243247) else tSub(), fontSize = 12.sp, maxLines = 1)
+                    Text(
+                        label, color = if (sel) tInv() else tText(), fontSize = 13.sp, maxLines = 1,
+                        fontWeight = if (sel) FontWeight.Medium else FontWeight.Normal,
+                    )
                 }
             }
         }
@@ -458,18 +473,18 @@ fun <T> ChipsRow(title: String, options: List<Pair<String, T>>, selected: T, onS
 
 @Composable
 fun ColorRow(title: String, selected: Long, onSelect: (Long) -> Unit) {
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
         Text(title, color = tText(), fontSize = 15.sp)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
         Palette.chunked(6).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(bottom = 10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(bottom = 12.dp)) {
                 row.forEach { c ->
                     val sel = c == selected
                     Box(
                         Modifier.size(34.dp).clip(CircleShape).background(Color(c))
                             .border(
                                 if (sel) 2.5.dp else 0.8.dp,
-                                if (sel) Color.White else Color(0xFF6C8BAE).copy(.35f), CircleShape,
+                                if (sel) tText() else tFill(.30f), CircleShape,
                             )
                             .clickable { onSelect(c) }
                     )
@@ -485,7 +500,7 @@ fun SliderRow(
     fmt: (Float) -> String, onCommit: (Float) -> Unit,
 ) {
     var v by remember(value) { mutableFloatStateOf(value) }
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = tText(), fontSize = 15.sp, modifier = Modifier.weight(1f))
             Text(fmt(v), color = tSub(), fontSize = 14.sp)
@@ -494,8 +509,8 @@ fun SliderRow(
             value = v, onValueChange = { v = it }, valueRange = range,
             onValueChangeFinished = { onCommit(v) },
             colors = SliderDefaults.colors(
-                thumbColor = Color(0xFF3478C8), activeTrackColor = Color(0xFF3478C8),
-                inactiveTrackColor = Color(0xFF6C8BAE).copy(.25f),
+                thumbColor = tText(), activeTrackColor = tText(),
+                inactiveTrackColor = tFill(.22f),
             ),
         )
     }
@@ -504,15 +519,15 @@ fun SliderRow(
 @Composable
 fun SwitchRow(title: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, color = tText(), fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Text(title, color = tText(), fontSize = 15.sp, modifier = Modifier.weight(1f).padding(end = 12.dp))
         Switch(
             checked = checked, onCheckedChange = onChecked,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White, checkedTrackColor = Color(0xFF34C759),
-                uncheckedThumbColor = Color(0xFFF7FAFF), uncheckedTrackColor = Color(0xFF6C8BAE).copy(.25f),
+                checkedThumbColor = tInv(), checkedTrackColor = tText(), checkedBorderColor = Color.Transparent,
+                uncheckedThumbColor = tText().copy(.85f), uncheckedTrackColor = tFill(.16f),
                 uncheckedBorderColor = Color.Transparent,
             ),
         )

@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -173,7 +174,7 @@ class MainActivity : ComponentActivity() {
         ContextCompat.registerReceiver(this, receiver, f, ContextCompat.RECEIVER_EXPORTED)
         setContent {
             MaterialTheme {
-                HionoApp(apps, drawerOpen, tick, widgets, blurOk, { drawerOpen = it }, ::setBlur)
+                HionoApp(apps, drawerOpen, tick, widgets, blurOk, { drawerOpen = it }, ::setBlur, ::setLightBars)
             }
         }
     }
@@ -207,6 +208,15 @@ class MainActivity : ComponentActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (!widgets.handleResult(requestCode, resultCode)) {
             super.onActivityResult(requestCode, resultCode, data)
+        }
+    }
+
+    /** Ikon status bar gelap saat layar Pengaturan mode cerah (putih) terbuka; hanya mengubah tampilan ikon. */
+    private fun setLightBars(light: Boolean) {
+        runCatching {
+            val c = WindowCompat.getInsetsController(window, window.decorView)
+            c.isAppearanceLightStatusBars = light
+            c.isAppearanceLightNavigationBars = light
         }
     }
 
