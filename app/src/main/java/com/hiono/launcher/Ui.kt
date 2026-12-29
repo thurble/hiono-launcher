@@ -2,9 +2,12 @@
 
 package com.hiono.launcher
 
+import android.app.Activity
 import android.os.Build
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -79,6 +82,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Size
@@ -235,6 +240,19 @@ fun HionoApp(
 
     val popup = showSettings || menuApp != null || showPicker || styleItem != null || openFolder != null ||
         showAddMenu || showFolderEditor || folderChooser != null
+    // Sembunyikan navigation bar saat panel/popup aktif; pulihkan otomatis saat ditutup.
+    // WindowInsetsControllerCompat menjaga kompatibilitas Android 7+.
+    DisposableEffect(popup, drawerOpen) {
+        val activity = ctx as? Activity
+        val controller = activity?.let { WindowInsetsControllerCompat(it.window, it.window.decorView) }
+        if (popup || drawerOpen) {
+            controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller?.hide(WindowInsetsCompat.Type.navigationBars())
+        } else {
+            controller?.show(WindowInsetsCompat.Type.navigationBars())
+        }
+        onDispose { controller?.show(WindowInsetsCompat.Type.navigationBars()) }
+    }
     val pAnim = animateFloatAsState(if (drawerOpen) 1f else 0f, tween(300), label = "drawer")
     val dimAnim = animateFloatAsState(if (popup) 1f else 0f, tween(220), label = "popupDim")
     val drawerVisible by remember { derivedStateOf { pAnim.value > 0.01f } }
@@ -448,7 +466,11 @@ fun HionoApp(
                 onClose = { folderChooser = null },
             )
         }
-        if (showSettings) {
+        AnimatedVisibility(
+            visible = showSettings,
+            enter = fadeIn(tween(220)) + scaleIn(initialScale = 0.965f, animationSpec = tween(260)),
+            exit = fadeOut(tween(160)) + scaleOut(targetScale = 0.985f, animationSpec = tween(160)),
+        ) {
             SettingsScreen(
                 cfg = cfg, tick = tick,
                 onCfg = { cfg = it; prefs.save(it) },
