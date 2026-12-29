@@ -33,8 +33,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import java.io.File
 
 data class AppInfo(val label: String, val pkg: String, val cls: String) {
@@ -75,7 +73,6 @@ data class Cfg(
     val cols: Int = 4,
     val rows: Int = 6,
     val iconSize: Int = 58,
-    val iconShape: String = "squircle",
     val showLabel: Boolean = true,
     val showDock: Boolean = true,
     val dockMax: Int = 4,
@@ -100,9 +97,6 @@ data class Cfg(
     val labelSize: Int = 11,
     val labelColor: Long = 0xFFFFFFFFL,
     val labelBold: Boolean = false,
-    val pageAnimEnabled: Boolean = true,
-    val pageAnimStyle: String = "slide",
-    val pageAnimDuration: Int = 320,
 )
 
 /** Tinggi kartu jam/banner (dp). Tidak pernah lebih kecil dari isi teksnya. */
@@ -259,7 +253,6 @@ class Prefs(ctx: Context) {
             cols = sp.getInt("cols", d.cols),
             rows = sp.getInt("rows", d.rows),
             iconSize = sp.getInt("iconSize", d.iconSize),
-            iconShape = sp.getString("iconShape", d.iconShape) ?: d.iconShape,
             showLabel = sp.getBoolean("showLabel", d.showLabel),
             showDock = sp.getBoolean("showDock", d.showDock),
             dockMax = sp.getInt("dockMax", d.dockMax),
@@ -282,16 +275,13 @@ class Prefs(ctx: Context) {
             labelSize = sp.getInt("labelSize", d.labelSize),
             labelColor = sp.getLong("labelColor", d.labelColor),
             labelBold = sp.getBoolean("labelBold", d.labelBold),
-            pageAnimEnabled = sp.getBoolean("pageAnimEnabled", d.pageAnimEnabled),
-            pageAnimStyle = sp.getString("pageAnimStyle", d.pageAnimStyle) ?: d.pageAnimStyle,
-            pageAnimDuration = sp.getInt("pageAnimDuration", d.pageAnimDuration),
         )
     }
 
     fun save(c: Cfg) {
         sp.edit()
             .putString("mode", c.mode).putInt("cols", c.cols).putInt("rows", c.rows)
-            .putInt("iconSize", c.iconSize).putString("iconShape", c.iconShape).putBoolean("showLabel", c.showLabel)
+            .putInt("iconSize", c.iconSize).putBoolean("showLabel", c.showLabel)
             .putBoolean("showDock", c.showDock).putInt("dockMax", c.dockMax)
             .putInt("dockIcon", c.dockIcon).putFloat("dockAlpha", c.dockAlpha)
             .putString("clockStyle", c.clockStyle).putLong("clockColor", c.clockColor)
@@ -304,9 +294,6 @@ class Prefs(ctx: Context) {
             .putBoolean("showClock", c.showClock).putString("font", c.font)
             .putInt("labelSize", c.labelSize).putLong("labelColor", c.labelColor)
             .putBoolean("labelBold", c.labelBold)
-            .putBoolean("pageAnimEnabled", c.pageAnimEnabled)
-            .putString("pageAnimStyle", c.pageAnimStyle)
-            .putInt("pageAnimDuration", c.pageAnimDuration)
             .apply()
     }
 }
@@ -316,10 +303,8 @@ class Prefs(ctx: Context) {
  * Ikon adaptif digambar penuh (tanpa bingkai), ikon lama diberi alas terang agar tidak tampak kotak/bolong.
  */
 object IconCache {
-    // Ukuran dan jumlah cache diseimbangkan untuk perangkat Android kelas menengah.
-    private const val N = 160
-    private val cache = LruCache<String, ImageBitmap>(180)
-    private val bakeSlots = Semaphore(2)
+    private const val N = 192
+    private val cache = LruCache<String, ImageBitmap>(360)
     fun clear() = cache.evictAll()
     fun peek(key: String): ImageBitmap? = cache.get(key)
 
@@ -330,12 +315,9 @@ object IconCache {
         return bake(d).asImageBitmap().also { cache.put(app.key, it) }
     }
 
-    suspend fun get(ctx: Context, app: AppInfo): ImageBitmap = bakeSlots.withPermit {
-        cache.get(app.key)?.let { return@withPermit it }
-        withContext(Dispatchers.Default) {
-            // Periksa ulang setelah menunggu slot agar ikon yang sama tidak dipanggang berulang.
-            cache.get(app.key) ?: bakeSync(ctx, app)
-        }
+    suspend fun get(ctx: Context, app: AppInfo): ImageBitmap {
+        cache.get(app.key)?.let { return it }
+        return withContext(Dispatchers.Default) { bakeSync(ctx, app) }
     }
 
     private fun squircle(l: Float, t: Float, r: Float, b: Float): Path {
@@ -360,7 +342,7 @@ object IconCache {
     private fun render(d: Drawable, n: Int): Bitmap {
         val out = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
-        if (Build.VERSION.SDK_INT >= 26 && d is AdaptiveIconDrawable) {
+        if (d is AdaptiveIconDrawable) {
             val m = (n * 0.25f).toInt()
             d.background?.let { it.setBounds(-m, -m, n + m, n + m); it.draw(c) }
             d.foreground?.let { it.setBounds(-m, -m, n + m, n + m); it.draw(c) }
@@ -387,7 +369,7 @@ object IconCache {
         val c = Canvas(out)
         val rect = RectF(0f, 0f, nf, nf)
         val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        if ((Build.VERSION.SDK_INT >= 26 && d is AdaptiveIconDrawable) || cornersOpaque(src)) {
+        if (d is AdaptiveIconDrawable || cornersOpaque(src)) {
             c.drawBitmap(src, 0f, 0f, p)
         } else {
             // ikon transparan: alas terang + ikon sedikit mengecil
