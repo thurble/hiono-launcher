@@ -3,6 +3,10 @@ package com.hiono.launcher
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import android.app.AppOpsManager
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.os.Process
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -61,7 +66,7 @@ fun SettingsScreen(
     cfg: Cfg, tick: Int, onCfg: (Cfg) -> Unit, onBgPicked: () -> Unit, onClearBg: () -> Unit,
     onResetOrder: () -> Unit, onResetDock: () -> Unit,
     hidden: List<AppInfo>, onUnhide: (AppInfo) -> Unit, onFontPicked: () -> Unit, onClearFont: () -> Unit,
-    onClose: () -> Unit,
+    onClose: () -> Unit, onRecentApps: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -214,6 +219,9 @@ fun SettingsScreen(
                         onCfg(cfg.copy(dockAlpha = it / 100f))
                     }
                 }
+                Section("Multitasking") {
+                    ActionRow("Recent Apps · Liquid Glass", "Tampilan aplikasi terakhir bergaya iOS") { onRecentApps() }
+                }
                 Section("Susunan") {
                     ActionRow("Atur ulang susunan ikon", "Kembali urut abjad") { onResetOrder() }
                     ActionRow("Atur ulang dock", "Kembali ke bawaan") { onResetDock() }
@@ -352,5 +360,96 @@ fun ActionRow(title: String, sub: String, onClick: () -> Unit) {
             Text(sub, color = Color.White.copy(.65f), fontSize = 12.sp)
         }
         Text("›", color = Color.White.copy(.6f), fontSize = 22.sp)
+    }
+}
+
+private fun hasUsageAccess(ctx: Context): Boolean = runCatching {
+    val ops = ctx.getSystemService(AppOpsManager::class.java)
+    val mode = if (android.os.Build.VERSION.SDK_INT >= 29) {
+        ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), ctx.packageName)
+    } else {
+        @Suppress("DEPRECATION")
+        ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), ctx.packageName)
+    }
+    mode == AppOpsManager.MODE_ALLOWED
+}.getOrDefault(false)
+
+@Composable
+fun RecentAppsScreen(apps: List<AppInfo>, tick: Int, onLaunch: (AppInfo) -> Unit, onClose: () -> Unit, onGrant: () -> Unit) {
+    val ctx = LocalContext.current
+    val allowed = remember(tick) { hasUsageAccess(ctx) }
+    val recent = remember(apps, tick, allowed) {
+        if (!allowed) emptyList() else runCatching {
+            val now = System.currentTimeMillis()
+            val stats = ctx.getSystemService(UsageStatsManager::class.java)
+                .queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 604800000L, now)
+            val byPackage = apps.associateBy { it.pkg }
+            stats.orEmpty().filter { it.lastTimeUsed > 0L && it.packageName != ctx.packageName }
+                .groupBy { it.packageName }
+                .mapNotNull { (pkg, entries) -> byPackage[pkg]?.let { it to entries.maxOf { e -> e.lastTimeUsed } } }
+                .distinctBy { it.first.pkg }.sortedByDescending { it.second }.take(12).map { it.first }
+        }.getOrDefault(emptyList())
+    }
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF18202D), Color(0xFF07090F))))
+        .windowInsetsPadding(WindowInsets.systemBars).padding(horizontal = 18.dp, vertical = 12.dp)) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Multitasking", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Recent Apps · Liquid Glass", color = Color.White.copy(.62f), fontSize = 12.sp)
+                }
+                Box(Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White.copy(.14f))
+                    .clickable { onClose() }.padding(horizontal = 16.dp, vertical = 9.dp)) {
+                    Text("Selesai", color = Color.White, fontSize = 13.sp)
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            if (!allowed) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+                    .background(Color.White.copy(.10f)).border(1.dp, Color.White.copy(.18f), RoundedCornerShape(28.dp))
+                    .padding(20.dp)) {
+                    Text("Izinkan akses penggunaan", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Android memerlukan izin Akses penggunaan agar Hiono dapat menampilkan aplikasi yang terakhir dibuka.",
+                        color = Color.White.copy(.7f), fontSize = 13.sp)
+                    Spacer(Modifier.height(14.dp))
+                    Box(Modifier.clip(RoundedCornerShape(22.dp)).background(Color.White.copy(.18f))
+                        .clickable { onGrant() }.padding(horizontal = 18.dp, vertical = 11.dp)) {
+                        Text("Buka pengaturan izin", color = Color.White, fontWeight = FontWeight.Medium)
+                    }
+                }
+            } else if (recent.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("Belum ada aplikasi terbaru", color = Color.White.copy(.65f), fontSize = 14.sp)
+                }
+            } else {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    recent.forEachIndexed { index, app ->
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp))
+                            .background(Brush.linearGradient(listOf(Color(0xFF8CA8C8).copy(.24f), Color(0xFF202B3B).copy(.58f), Color.White.copy(.08f))))
+                            .border(1.dp, Color.White.copy(.22f), RoundedCornerShape(30.dp))
+                            .clickable { onLaunch(app) }.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                AppIcon(app, 42.dp, false, { onLaunch(app) }, {})
+                                Spacer(Modifier.size(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(app.label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Baru digunakan", color = Color.White.copy(.58f), fontSize = 11.sp)
+                                }
+                                Text("↗", color = Color.White.copy(.8f), fontSize = 20.sp)
+                            }
+                            Spacer(Modifier.height(38.dp))
+                            Box(Modifier.fillMaxWidth().height(90.dp).clip(RoundedCornerShape(20.dp))
+                                .background(Brush.linearGradient(listOf(Color.White.copy(.12f), Color.Black.copy(.16f)))),
+                                contentAlignment = Alignment.Center) {
+                                Text(app.label, color = Color.White.copy(.16f), fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+            Text("Riwayat aplikasi Android · pratinjau visual, bukan screenshot sistem", color = Color.White.copy(.42f),
+                fontSize = 10.sp, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), textAlign = TextAlign.Center)
+        }
     }
 }
