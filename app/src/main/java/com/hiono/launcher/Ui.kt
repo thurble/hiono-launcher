@@ -9,6 +9,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -851,7 +852,7 @@ fun ClockCard(cfg: Cfg, bg: ImageBitmap?, edit: Boolean, onSettings: () -> Unit,
                 Modifier.align(Alignment.TopStart).padding(8.dp).size(28.dp).clip(CircleShape)
                     .background(Red).clickable { onRemove() },
                 contentAlignment = Alignment.Center,
-            ) { Text("✕", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+            ) { ModernGlyph("close", Color.White, 12.dp) }
         } else {
             Box(
                 Modifier.align(Alignment.TopEnd).padding(12.dp).size(38.dp).clip(CircleShape)
@@ -1061,7 +1062,7 @@ fun AppIcon(
                         .background(Color(0xFF6E6E73)).border(1.dp, Color.White.copy(.6f), CircleShape)
                         .clickable { badge() },
                     contentAlignment = Alignment.Center,
-                ) { Text("−", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+                ) { ModernGlyph("minus", Color.White, 13.dp) }
             }
         }
         if (label) {
@@ -1117,6 +1118,32 @@ fun AppMenu(app: AppInfo, actions: List<MenuAction>, onDismiss: () -> Unit) {
 }
 
 @Composable
+private fun ModernGlyph(kind: String, color: Color, size: Dp) {
+    Canvas(Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val sw = (w * 0.11f).coerceAtLeast(1.6.dp.toPx())
+        val cap = androidx.compose.ui.graphics.StrokeCap.Round
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) {
+            drawLine(color, Offset(x1 * w, y1 * h), Offset(x2 * w, y2 * h), sw, cap)
+        }
+        when (kind) {
+            "check" -> { line(.14f,.53f,.40f,.78f); line(.40f,.78f,.88f,.22f) }
+            "close" -> { line(.22f,.22f,.78f,.78f); line(.78f,.22f,.22f,.78f) }
+            "minus" -> line(.18f,.5f,.82f,.5f)
+            else -> { line(.5f,.15f,.5f,.85f); line(.15f,.5f,.85f,.5f) }
+        }
+    }
+}
+
+@Composable
+private fun BarIconPill(kind: String, onClick: () -> Unit) {
+    Box(Modifier.size(38.dp).glass(CircleShape, 0.2f).clickable { onClick() }, contentAlignment = Alignment.Center) {
+        ModernGlyph(kind, Color.White, 17.dp)
+    }
+}
+
+@Composable
 private fun BarPill(label: String, onClick: () -> Unit) {
     Box(
         Modifier.height(34.dp).glass(RoundedCornerShape(17.dp), 0.2f).clickable { onClick() }.padding(horizontal = 16.dp),
@@ -1131,7 +1158,7 @@ fun EditBar(onAdd: () -> Unit, onSettings: () -> Unit, onDone: () -> Unit) {
         Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BarPill("＋", onAdd)
+        BarIconPill("plus", onAdd)
         Spacer(Modifier.width(8.dp))
         BarPill("Pengaturan", onSettings)
         Spacer(Modifier.weight(1f))
@@ -1261,7 +1288,7 @@ fun FolderEditor(candidates: List<AppInfo>, onCreate: (String, List<String>) -> 
                                 .background(if (on) Color(0xFF0A84FF) else Color.Transparent)
                                 .border(1.5.dp, if (on) Color(0xFF0A84FF) else Color.White.copy(.5f), CircleShape),
                             contentAlignment = Alignment.Center,
-                        ) { if (on) Text("✓", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                        ) { if (on) ModernGlyph("check", Color.White, 13.dp) }
                     }
                 }
             }
@@ -1298,7 +1325,7 @@ fun FolderChooser(
             Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                 folders.forEach { f -> MenuItem(f.name) { onPick(f) } }
             }
-            MenuItem("＋ Folder baru", Color(0xFF0A84FF), onNew)
+            Row(Modifier.fillMaxWidth().clickable { onNew() }.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) { ModernGlyph("plus", Color(0xFF0A84FF), 16.dp); Spacer(Modifier.width(10.dp)); Text("Folder baru", color = Color(0xFF0A84FF), fontSize = 16.sp) }
         }
     }
 }
