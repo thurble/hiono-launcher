@@ -64,7 +64,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -440,7 +439,7 @@ fun WidgetFrame(
                     Modifier.align(Alignment.BottomStart).padding(6.dp).size(30.dp).clip(CircleShape)
                         .background(Color.White.copy(.92f)).clickable { pick() },
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Filled.Image, contentDescription = "Pilih foto", tint = Color.Black, modifier = Modifier.size(17.dp)) }
+                ) { Text2("Foto", size = 10, color = Color.Black) }
             }
             // gaya (widget Hiono, kecuali Foto)
             if (item.kind != "sys" && item.kind != "photo") {
@@ -853,7 +852,6 @@ private fun PhotoWidget(item: WidgetItem, ctl: WidgetController) {
             Image(b, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(26.dp), tint = Color.White.copy(.7f))
                 Text2("Ketuk untuk memilih foto", size = 13, color = Color.White.copy(.7f), align = TextAlign.Center)
             }
         }
