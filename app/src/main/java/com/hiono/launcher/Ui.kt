@@ -296,6 +296,14 @@ fun HionoApp(
         hidden = h
         prefs.setHidden(h)
         if (dock.any { it.key == key }) saveDock(dock.filter { it.key != key })
+        // Aplikasi tersembunyi tidak boleh tertinggal di dalam folder.
+        if (folders.any { key in it.keys }) saveFolders(folders.mapNotNull { folder ->
+            if (key !in folder.keys) folder else {
+                val remaining = folder.keys - key
+                if (remaining.isEmpty()) null else folder.copy(keys = remaining)
+            }
+        })
+        menuApp = null
     }
     fun unhide(key: String) {
         val h = hidden - key
