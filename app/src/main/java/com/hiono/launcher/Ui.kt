@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
@@ -158,6 +159,7 @@ class LabelStyle(val size: Int, val color: Color, val bold: Boolean)
 
 val LocalLabel = staticCompositionLocalOf { LabelStyle(11, Color.White, false) }
 val LocalEditMode = staticCompositionLocalOf { false }
+val LocalRemovingApps = staticCompositionLocalOf { emptySet<String>() }
 val LocalJiggle = staticCompositionLocalOf<State<Float>> { mutableFloatStateOf(0f) }
 /** id folder -> aplikasi di dalamnya (untuk gambar ikon folder). */
 val LocalFolderApps = staticCompositionLocalOf<Map<String, List<AppInfo>>> { emptyMap() }
@@ -198,6 +200,8 @@ fun HionoApp(
     var menuApp by remember { mutableStateOf<AppInfo?>(null) }
     var folders by remember { mutableStateOf(prefs.folders()) }
     var hidden by remember { mutableStateOf(prefs.hidden()) }
+    var removingKeys by remember { mutableStateOf(emptySet<String>()) }
+    val hideScope = rememberCoroutineScope()
     var openFolder by remember { mutableStateOf<String?>(null) }
     var showAddMenu by remember { mutableStateOf(false) }
     var showFolderEditor by remember { mutableStateOf(false) }
@@ -293,18 +297,24 @@ fun HionoApp(
         if (openFolder == id) openFolder = null
     }
     fun hide(key: String) {
-        val h = hidden + key
-        hidden = h
-        prefs.setHidden(h)
-        if (dock.any { it.key == key }) saveDock(dock.filter { it.key != key })
-        // Aplikasi tersembunyi tidak boleh tertinggal di dalam folder.
-        if (folders.any { key in it.keys }) saveFolders(folders.mapNotNull { folder ->
-            if (key !in folder.keys) folder else {
-                val remaining = folder.keys - key
-                if (remaining.isEmpty()) null else folder.copy(keys = remaining)
-            }
-        })
+        if (key in hidden || key in removingKeys) return
+        removingKeys = removingKeys + key
         menuApp = null
+        hideScope.launch {
+            delay(300)
+            val h = hidden + key
+            hidden = h
+            prefs.setHidden(h)
+            if (dock.any { it.key == key }) saveDock(dock.filter { it.key != key })
+            // Aplikasi tersembunyi tidak boleh tertinggal di dalam folder.
+            if (folders.any { key in it.keys }) saveFolders(folders.mapNotNull { folder ->
+                if (key !in folder.keys) folder else {
+                    val remaining = folder.keys - key
+                    if (remaining.isEmpty()) null else folder.copy(keys = remaining)
+                }
+            })
+            removingKeys = removingKeys - key
+        }
     }
     fun unhide(key: String) {
         val h = hidden - key
@@ -346,6 +356,7 @@ fun HionoApp(
     ProvideTextStyle(TextStyle(fontFamily = font, letterSpacing = tracking)) {
     CompositionLocalProvider(
         LocalBlurOk provides blurOk, LocalEditMode provides edit, LocalJiggle provides jig,
+        LocalRemovingApps provides removingKeys,
         LocalFolderApps provides folderApps, LocalLabel provides labelStyle,
         LocalIconShape provides when (cfg.iconShape) {
             "rounded" -> RoundedCornerShape(22.dp)
@@ -994,6 +1005,7 @@ fun AppIcon(
         if (!folder && value == null) value = IconCache.get(ctx, app)
     }
     val edit = LocalEditMode.current
+    val removing = app.key in LocalRemovingApps.current
     val jig = LocalJiggle.current
     val lbl = LocalLabel.current
     val ph = remember(app.key) { if (app.key.hashCode() and 1 == 0) 1f else -1.2f }
@@ -1012,8 +1024,9 @@ fun AppIcon(
         modifier
             .onGloballyPositioned { rectRef[0] = it.boundsInRoot(); bounds?.put(app.key, it.boundsInRoot()) }
             .graphicsLayer {
-                scaleX = s.value; scaleY = s.value
-                alpha = if (hidden) 0f else 1f
+                val exitScale = if (removing) 0.72f else 1f
+                scaleX = s.value * exitScale; scaleY = s.value * exitScale
+                alpha = if (hidden) 0f else if (removing) 0f else 1f
                 if (edit) rotationZ = jig.value * 1.8f * ph
             }
             .pointerInput(app.key) {
