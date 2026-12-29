@@ -1237,7 +1237,7 @@ private fun BarPill(label: String, onClick: () -> Unit) {
     ) { Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
 }
 
-/** Bilah mode edit: ＋ (widget / folder), Pengaturan, Selesai. */
+/** Bilah mode edit: tombol tambah (widget / folder), Pengaturan, Selesai. */
 @Composable
 fun EditBar(onAdd: () -> Unit, onSettings: () -> Unit, onDone: () -> Unit) {
     Row(
@@ -1419,7 +1419,7 @@ fun FolderChooser(
             Modifier.width(280.dp).popupGlass(RoundedCornerShape(28.dp), 0.94f).noRipple {}.padding(vertical = 10.dp)
         ) {
             Text(
-                "Masukkan ${app.label} ke…", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                "Masukkan ${app.label} ke...", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(16.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
