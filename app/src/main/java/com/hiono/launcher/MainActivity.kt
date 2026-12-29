@@ -12,7 +12,6 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.os.Process
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -153,20 +152,11 @@ class MainActivity : ComponentActivity() {
                 .onSuccess { prefs.edit().putLong("exported_exit_time", exit.timestamp).apply() }
                 .onFailure { android.util.Log.e("HionoExitDiagnostics", "Gagal menyimpan log ke Download", it) }
         }
-        val shown = prefs.getLong("shown_exit_time", 0L)
-        if (shown != exit.timestamp && System.currentTimeMillis() - exit.timestamp < 24L * 60L * 60L * 1000L) {
-            val firstError = trace.lineSequence().firstOrNull {
-                it.contains("Exception") || it.contains("Error")
-            }?.take(100).orEmpty()
-            val message = if (firstError.isNotBlank()) "Pemeriksaan Hiono: $firstError"
-                else "Pemeriksaan Hiono: $reason (detail tersimpan)"
-            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-            prefs.edit().putLong("shown_exit_time", exit.timestamp).apply()
-        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        HionoCrashLog.install(this)
         inspectPreviousExit()
         val clear = android.graphics.Color.TRANSPARENT
         enableEdgeToEdge(SystemBarStyle.dark(clear), SystemBarStyle.dark(clear))
