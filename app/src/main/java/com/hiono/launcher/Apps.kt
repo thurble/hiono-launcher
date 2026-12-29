@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.io.File
 
 data class AppInfo(val label: String, val pkg: String, val cls: String) {
@@ -314,8 +316,10 @@ class Prefs(ctx: Context) {
  * Ikon adaptif digambar penuh (tanpa bingkai), ikon lama diberi alas terang agar tidak tampak kotak/bolong.
  */
 object IconCache {
-    private const val N = 192
-    private val cache = LruCache<String, ImageBitmap>(360)
+    // Ukuran dan jumlah cache diseimbangkan untuk perangkat Android kelas menengah.
+    private const val N = 160
+    private val cache = LruCache<String, ImageBitmap>(180)
+    private val bakeSlots = Semaphore(2)
     fun clear() = cache.evictAll()
     fun peek(key: String): ImageBitmap? = cache.get(key)
 
@@ -326,9 +330,12 @@ object IconCache {
         return bake(d).asImageBitmap().also { cache.put(app.key, it) }
     }
 
-    suspend fun get(ctx: Context, app: AppInfo): ImageBitmap {
-        cache.get(app.key)?.let { return it }
-        return withContext(Dispatchers.Default) { bakeSync(ctx, app) }
+    suspend fun get(ctx: Context, app: AppInfo): ImageBitmap = bakeSlots.withPermit {
+        cache.get(app.key)?.let { return@withPermit it }
+        withContext(Dispatchers.Default) {
+            // Periksa ulang setelah menunggu slot agar ikon yang sama tidak dipanggang berulang.
+            cache.get(app.key) ?: bakeSync(ctx, app)
+        }
     }
 
     private fun squircle(l: Float, t: Float, r: Float, b: Float): Path {
