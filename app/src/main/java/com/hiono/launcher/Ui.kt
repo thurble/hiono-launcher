@@ -393,7 +393,19 @@ fun HionoApp(
             onLaunch = open, onMenu = { menuApp = it },
             onDock = { saveDock(it) }, onReorder = { a, b -> reorder(a, b) }, modifier = lay,
         )
-        if (drawerVisible) DrawerLayer(visible, { pAnim.value }, true, cfg, blurOn, { setDrawer(false) }, open) { menuApp = it }
+        if (drawerVisible) DrawerLayer(visible, { pAnim.value }, true, cfg, blurOn, { setDrawer(false) }, open)
+
+        // Backdrop tunggal untuk seluruh popup. Blur konten home pada Android 12+;
+        // Android 7–11 memakai lapisan pekat agar teks dan ikon tidak terlihat menembus.
+        if (popup) {
+            val fallback = Build.VERSION.SDK_INT < 31
+            Box(
+                Modifier.fillMaxSize().background(
+                    Color(0xFF101A28).copy(alpha = if (fallback) 0.96f else 0.28f)
+                )
+            )
+        }
+
         AnimatedVisibility(
             visible = edit && !drawerVisible,
             enter = fadeIn(tween(220)) + slideInVertically { -it / 2 },
@@ -1263,8 +1275,22 @@ fun AddMenu(onWidget: () -> Unit, onFolder: () -> Unit, onClose: () -> Unit) {
                 .noRipple {}
                 .padding(vertical = 6.dp)
         ) {
-            MenuItem("Tambah widget", onClick = onWidget)
-            MenuItem("Folder baru", onClick = onFolder)
+            Row(
+                Modifier.fillMaxWidth().clickable(onClick = onWidget).padding(horizontal = 16.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ModernGlyph("widgets", Color(0xFF0A84FF), 18.dp)
+                Spacer(Modifier.width(12.dp))
+                Text("Tambah widget", color = Color.White, fontSize = 15.sp)
+            }
+            Row(
+                Modifier.fillMaxWidth().clickable(onClick = onFolder).padding(horizontal = 16.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ModernGlyph("folder", Color(0xFF0A84FF), 18.dp)
+                Spacer(Modifier.width(12.dp))
+                Text("Folder baru", color = Color.White, fontSize = 15.sp)
+            }
         }
     }
 }
