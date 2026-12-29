@@ -55,6 +55,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
+// Tema popup disimpan terpisah agar pilihan Cerah/Gelap bertahan setelah launcher dibuka ulang.
 private val Palette = listOf(
     0xFFFFFFFFL, 0xFF000000L, 0xFF8E8E93L, 0xFFFF453AL, 0xFFFF9F0AL, 0xFFFFD60AL,
     0xFF30D158L, 0xFF30B0C7L, 0xFF0A84FFL, 0xFFBF5AF2L, 0xFFFF2D55L, 0xFF1C1C1EL,
