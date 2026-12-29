@@ -733,7 +733,7 @@ fun StandardHome(
                 // pager selebar layar (tanpa padding) agar halaman tidak terpotong saat digeser
                 HorizontalPager(
                     state = pager,
-                    beyondBoundsPageCount = 1,
+                    beyondViewportPageCount = 1,
                     modifier = Modifier.fillMaxSize().padding(bottom = dotsH),
                     verticalAlignment = Alignment.Top,
                     flingBehavior = PagerDefaults.flingBehavior(
