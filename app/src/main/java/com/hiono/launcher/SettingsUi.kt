@@ -62,7 +62,8 @@ private val Palette = listOf(
 
 @Composable
 fun SettingsScreen(
-    cfg: Cfg, tick: Int, onCfg: (Cfg) -> Unit, onBgPicked: () -> Unit, onClearBg: () -> Unit,
+    cfg: Cfg, tick: Int, popupDark: Boolean, onPopupDark: (Boolean) -> Unit,
+    onCfg: (Cfg) -> Unit, onBgPicked: () -> Unit, onClearBg: () -> Unit,
     onResetOrder: () -> Unit, onResetDock: () -> Unit,
     hidden: List<AppInfo>, onUnhide: (AppInfo) -> Unit, onFontPicked: () -> Unit, onClearFont: () -> Unit,
     onClose: () -> Unit,
@@ -95,7 +96,10 @@ fun SettingsScreen(
     val hasBg = remember(cfg.clockStyle, tick, defTick) { clockBgFile(ctx).exists() }
 
     Box(
-        Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFFDCEBFA), Color(0xFFBBD5F2), Color(0xFFEAF4FF))))
+        Modifier.fillMaxSize().background(
+            if (popupDark) Brush.linearGradient(listOf(Color(0xFF10151D), Color(0xFF1C2735), Color(0xFF111923)))
+            else Brush.linearGradient(listOf(Color(0xFFDCEBFA), Color(0xFFBBD5F2), Color(0xFFEAF4FF)))
+        )
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
     ) {
         // Lapisan cahaya buram di belakang panel, bukan bidang putih/hitam polos.
@@ -119,6 +123,9 @@ fun SettingsScreen(
                 ) { Text(if (selectedCategory != null) "Kembali" else "Selesai", color = Color(0xFF24466A), fontSize = 14.sp) }
             }
             if (selectedCategory == null) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    ChipsRow("Tema popup & pengaturan", listOf("Cerah" to false, "Gelap" to true), popupDark, onPopupDark)
+                }
                 SettingsCategoryGrid(onSelect = { selectedCategory = it })
             } else Column(
                 Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 44.dp),
