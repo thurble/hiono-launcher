@@ -6,6 +6,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,6 +70,7 @@ fun SettingsScreen(
     val ctx = LocalContext.current
     var showLockPreview by remember { androidx.compose.runtime.mutableStateOf(false) }
     var showMultiPreview by remember { androidx.compose.runtime.mutableStateOf(false) }
+    var selectedCategory by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -106,19 +109,22 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Pengaturan", color = Color(0xFF243247), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Hiono Launcher · by devnsepele", color = Color(0xFF53657B).copy(.82f), fontSize = 12.sp)
+                    Text(selectedCategory ?: "Pengaturan", color = Color(0xFF243247), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (selectedCategory == null) "Hiono Launcher · by devnsepele" else "Pengaturan Hiono", color = Color(0xFF53657B).copy(.82f), fontSize = 12.sp)
                 }
                 Box(
-                    Modifier.height(36.dp).settingsGlass(RoundedCornerShape(18.dp)).clickable { onClose() }
+                    Modifier.height(36.dp).settingsGlass(RoundedCornerShape(18.dp)).clickable { if (selectedCategory != null) selectedCategory = null else onClose() }
                         .padding(horizontal = 18.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text("Selesai", color = Color(0xFF24466A), fontSize = 14.sp) }
+                ) { Text(if (selectedCategory != null) "Kembali" else "Selesai", color = Color(0xFF24466A), fontSize = 14.sp) }
             }
-            Column(
+            if (selectedCategory == null) {
+                SettingsCategoryGrid(onSelect = { selectedCategory = it })
+            } else Column(
                 Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 44.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                if (selectedCategory == "Lainnya") {
                 Section("Launcher default") {
                     ActionRow(
                         "Atur sebagai launcher default",
@@ -128,11 +134,15 @@ fun SettingsScreen(
                         if (ri != null) roleLauncher.launch(ri) else openDefaultLauncherSettings(ctx)
                     }
                 }
+                }
+                if (selectedCategory == "Layar kunci") {
                 Section("Layar kunci & multitasking") {
                     ActionRow("Pratinjau layar kunci Liquid Glass", "Jam, status, notifikasi, dan keypad contoh") { showLockPreview = true }
                     ActionRow("Pratinjau multitasking Liquid Glass", "Kartu aplikasi dan panel sistem contoh") { showMultiPreview = true }
                     Text("Keduanya pratinjau Hiono. Kunci, PIN, panel status, dan Recent Apps aktif tetap milik ColorOS.", color = Color(0xFF53657B), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 }
+                }
+                if (selectedCategory == "Layar utama") {
                 Section("Layar utama") {
                     Text(
                         "Tahan area kosong di layar utama untuk mode edit: tambah widget atau folder, geser, ubah ukuran, " +
@@ -141,6 +151,8 @@ fun SettingsScreen(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                 }
+                }
+                if (selectedCategory == "Jam & banner") {
                 Section("Jam dan banner") {
                     SwitchRow("Tampilkan jam & banner", cfg.showClock) { onCfg(cfg.copy(showClock = it)) }
                     ChipsRow(
@@ -184,6 +196,8 @@ fun SettingsScreen(
                     SwitchRow("Tampilkan tanggal", cfg.showDate) { onCfg(cfg.copy(showDate = it)) }
                     SwitchRow("Format 24 jam", cfg.clock24) { onCfg(cfg.copy(clock24 = it)) }
                 }
+                }
+                if (selectedCategory == "Grid & ikon") {
                 Section("Grid aplikasi") {
                     ChipsRow("Kolom", listOf(3, 4, 5, 6).map { "$it" to it }, cfg.cols) { onCfg(cfg.copy(cols = it)) }
                     ChipsRow("Baris per halaman", listOf(4, 5, 6, 7).map { "$it" to it }, cfg.rows) {
@@ -199,6 +213,8 @@ fun SettingsScreen(
                     ) { onCfg(cfg.copy(iconShape = it)) }
                     SwitchRow("Tampilkan nama aplikasi", cfg.showLabel) { onCfg(cfg.copy(showLabel = it)) }
                 }
+                }
+                if (selectedCategory == "Teks") {
                 Section("Teks") {
                     ChipsRow(
                         "Font",
@@ -216,6 +232,8 @@ fun SettingsScreen(
                     ColorRow("Warna nama aplikasi", cfg.labelColor) { onCfg(cfg.copy(labelColor = it)) }
                     SwitchRow("Nama aplikasi tebal", cfg.labelBold) { onCfg(cfg.copy(labelBold = it)) }
                 }
+                }
+                if (selectedCategory == "Dock") {
                 Section("Dock") {
                     SwitchRow("Tampilkan dock", cfg.showDock) { onCfg(cfg.copy(showDock = it)) }
                     ChipsRow("Jumlah ikon dock", listOf(3, 4, 5).map { "$it" to it }, cfg.dockMax) {
@@ -228,10 +246,14 @@ fun SettingsScreen(
                         onCfg(cfg.copy(dockAlpha = it / 100f))
                     }
                 }
+                }
+                if (selectedCategory == "Lainnya") {
                 Section("Susunan") {
                     ActionRow("Atur ulang susunan ikon", "Kembali urut abjad") { onResetOrder() }
                     ActionRow("Atur ulang dock", "Kembali ke bawaan") { onResetDock() }
                 }
+                }
+                if (selectedCategory == "Lainnya") {
                 Section("Aplikasi tersembunyi") {
                     if (hidden.isEmpty()) {
                         Text(
@@ -241,6 +263,8 @@ fun SettingsScreen(
                     }
                     hidden.forEach { a -> ActionRow(a.label, "Ketuk untuk menampilkan lagi") { onUnhide(a) } }
                 }
+                }
+                if (selectedCategory == "Lainnya") {
                 Section("Tentang") {
                     Text(
                         "Hiono Launcher 1.5", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium,
@@ -251,11 +275,67 @@ fun SettingsScreen(
                         textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 14.dp),
                     )
                 }
+                }
                 Spacer(Modifier.height(28.dp))
             }
         }
         if (showLockPreview) LockScreenPreview(onClose = { showLockPreview = false })
         if (showMultiPreview) MultitaskingPreview(onClose = { showMultiPreview = false })
+    }
+}
+
+
+@Composable
+private fun SettingsCategoryGrid(onSelect: (String) -> Unit) {
+    val categories = listOf(
+        Triple("Layar utama", "Atur tampilan home", "home"),
+        Triple("Grid & ikon", "Ukuran dan bentuk ikon", "grid"),
+        Triple("Dock", "Bar ikon bawah", "dock"),
+        Triple("Jam & banner", "Jam, tanggal, dan latar", "clock"),
+        Triple("Teks", "Font dan label aplikasi", "text"),
+        Triple("Layar kunci", "Kunci & multitasking", "lock"),
+        Triple("Lainnya", "Default, susunan, dan info", "more"),
+    )
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Pilih kategori pengaturan", color = Color(0xFF526B86), fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
+        categories.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth()) {
+                row.forEach { item ->
+                    Column(Modifier.weight(1f).height(142.dp).settingsGlass(RoundedCornerShape(28.dp))
+                        .clickable { onSelect(item.first) }.padding(16.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                        SettingsCategoryIcon(item.third)
+                        Column {
+                            Text(item.first, color = Color(0xFF243B55), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            Text(item.second, color = Color(0xFF526B86), fontSize = 11.sp, lineHeight = 14.sp)
+                        }
+                    }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun SettingsCategoryIcon(kind: String) {
+    val tint = Color(0xFF397DBB)
+    Canvas(Modifier.size(38.dp)) {
+        val sw = 2.2.dp.toPx()
+        when (kind) {
+            "home" -> {
+                drawLine(tint, Offset(size.width*.12f,size.height*.48f), Offset(size.width*.5f,size.height*.14f), sw, cap=androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(tint, Offset(size.width*.5f,size.height*.14f), Offset(size.width*.88f,size.height*.48f), sw, cap=androidx.compose.ui.graphics.StrokeCap.Round)
+                drawRoundRect(tint, Offset(size.width*.22f,size.height*.43f), androidx.compose.ui.geometry.Size(size.width*.56f,size.height*.46f), androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()), style=androidx.compose.ui.graphics.drawscope.Stroke(sw))
+            }
+            "grid" -> for (y in 0..1) for (x in 0..1) drawRoundRect(tint, Offset(size.width*(.12f+x*.42f),size.height*(.12f+y*.42f)), androidx.compose.ui.geometry.Size(size.width*.30f,size.height*.30f), androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()), style=androidx.compose.ui.graphics.drawscope.Stroke(sw))
+            "dock" -> drawRoundRect(tint, Offset(size.width*.08f,size.height*.30f), androidx.compose.ui.geometry.Size(size.width*.84f,size.height*.48f), androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()), style=androidx.compose.ui.graphics.drawscope.Stroke(sw))
+            "clock" -> { drawCircle(tint, radius=size.width*.38f, style=androidx.compose.ui.graphics.drawscope.Stroke(sw)); drawLine(tint, Offset(size.width*.5f,size.height*.5f), Offset(size.width*.5f,size.height*.25f),sw); drawLine(tint, Offset(size.width*.5f,size.height*.5f), Offset(size.width*.70f,size.height*.60f),sw) }
+            "text" -> { for (i in 0..2) drawLine(tint, Offset(size.width*.16f,size.height*(.25f+i*.25f)), Offset(size.width*.84f,size.height*(.25f+i*.25f)),sw, cap=androidx.compose.ui.graphics.StrokeCap.Round) }
+            "lock" -> { drawRoundRect(tint, Offset(size.width*.2f,size.height*.42f), androidx.compose.ui.geometry.Size(size.width*.6f,size.height*.46f), androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()), style=androidx.compose.ui.graphics.drawscope.Stroke(sw)); drawArc(tint, 180f,180f,false,Offset(size.width*.32f,size.height*.12f),androidx.compose.ui.geometry.Size(size.width*.36f,size.height*.55f),style=androidx.compose.ui.graphics.drawscope.Stroke(sw)) }
+            else -> { drawCircle(tint, radius=size.width*.09f, center=Offset(size.width*.25f,size.height*.5f)); drawCircle(tint, radius=size.width*.09f, center=Offset(size.width*.5f,size.height*.5f)); drawCircle(tint, radius=size.width*.09f, center=Offset(size.width*.75f,size.height*.5f)) }
+        }
     }
 }
 
