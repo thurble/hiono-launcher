@@ -92,9 +92,17 @@ fun SettingsScreen(
     }
     var defTick by remember { mutableIntStateOf(0) }
     val roleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { defTick++ }
-    val isDef = remember(tick, defTick) { isDefaultLauncher(ctx) }
-    val hasFont = remember(cfg.font, tick, defTick) { fontFile(ctx).exists() }
-    val hasBg = remember(cfg.clockStyle, tick, defTick) { clockBgFile(ctx).exists() }
+    // Tunda pemeriksaan PackageManager sampai kategori terkait dibuka; beberapa ROM
+    // ColorOS sensitif terhadap query HOME saat layar pengaturan baru dibuat.
+    val isDef = remember(tick, defTick, selectedCategory) {
+        if (selectedCategory == "Lainnya") runCatching { isDefaultLauncher(ctx) }.getOrDefault(false) else false
+    }
+    val hasFont = remember(cfg.font, tick, selectedCategory) {
+        selectedCategory == "Teks" && runCatching { fontFile(ctx).exists() }.getOrDefault(false)
+    }
+    val hasBg = remember(cfg.clockStyle, tick, selectedCategory) {
+        selectedCategory == "Jam & banner" && runCatching { clockBgFile(ctx).exists() }.getOrDefault(false)
+    }
 
     Box(
         Modifier.fillMaxSize().background(
@@ -445,11 +453,14 @@ private fun MultitaskingPreview(onClose: () -> Unit) {
     }
 }
 
-private fun Modifier.settingsGlass(shape: RoundedCornerShape): Modifier = this
-    .clip(shape)
-    .background(Color(0xFFB9D8F5).copy(.40f))
-    .background(Brush.verticalGradient(listOf(Color.White.copy(.46f), Color.White.copy(.16f), Color(0xFF8DB7E2).copy(.12f))))
-    .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.78f), Color.White.copy(.24f))), shape)
+@Composable
+private fun Modifier.settingsGlass(shape: RoundedCornerShape): Modifier {
+    val dark = LocalPopupDark.current
+    return this.clip(shape)
+        .background((if (dark) Color(0xFF20364D) else Color(0xFF9BC4E9)).copy(.88f))
+        .background(Brush.verticalGradient(listOf(Color.White.copy(if (dark) .20f else .56f), Color.White.copy(.12f), Color.Transparent)))
+        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.82f), Color.White.copy(.24f))), shape)
+}
 
 @Composable
 fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
@@ -470,16 +481,20 @@ fun <T> ChipsRow(title: String, options: List<Pair<String, T>>, selected: T, onS
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text(title, color = Color(0xFF243B55), fontSize = 15.sp)
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             options.forEach { (label, v) ->
                 val sel = v == selected
                 Box(
-                    Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(18.dp))
-                        .background(if (sel) Color(0xFFFFFFFF).copy(.92f) else Color(0xFF6C8BAE).copy(.13f))
-                        .clickable { onSelect(v) },
+                    Modifier.widthIn(min = 68.dp).heightIn(min = 40.dp).clip(RoundedCornerShape(20.dp))
+                        .background(if (sel) Color.White.copy(.94f) else Color(0xFF6C8BAE).copy(.20f))
+                        .border(1.dp, if (sel) Color.White else Color.White.copy(.30f), RoundedCornerShape(20.dp))
+                        .clickable { onSelect(v) }.padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(label, color = if (sel) Color(0xFF243247) else Color(0xFF53657B), fontSize = 13.sp)
+                    Text(label, color = if (sel) Color(0xFF243247) else Color(0xFF53657B), fontSize = 12.sp, maxLines = 1)
                 }
             }
         }
