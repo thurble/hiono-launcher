@@ -1,5 +1,8 @@
 package com.hiono.launcher
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -73,6 +76,9 @@ fun SettingsScreen(
     onClose: () -> Unit,
 ) {
     val ctx = LocalContext.current
+    val diagnosticPrefs = remember(ctx) { ctx.getSharedPreferences("hiono_diagnostics", android.content.Context.MODE_PRIVATE) }
+    val crashSummary = diagnosticPrefs.getString("last_abnormal_exit", null)
+    val crashTrace = diagnosticPrefs.getString("last_crash_trace", "").orEmpty()
     var showLockPreview by remember { androidx.compose.runtime.mutableStateOf(false) }
     var showMultiPreview by remember { androidx.compose.runtime.mutableStateOf(false) }
     var selectedCategory by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
@@ -143,6 +149,40 @@ fun SettingsScreen(
                 Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 44.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                if (selectedCategory == "Diagnostik") {
+                    Section("Pemeriksaan crash Hiono") {
+                        Text(
+                            crashSummary ?: "Belum ada catatan crash yang tersedia.",
+                            color = Color(0xFF243B55), fontSize = 14.sp,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                        if (crashTrace.isNotBlank()) {
+                            Text(
+                                crashTrace,
+                                color = Color(0xFF526B86), fontSize = 11.sp, lineHeight = 15.sp,
+                                maxLines = 18, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                            )
+                            ActionRow("Salin seluruh log crash", "Salin detail lengkap agar bisa dikirim ke pengembang") {
+                                val clipboard = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                val fullLog = buildString {
+                                    append(crashSummary.orEmpty())
+                                    append("\nWaktu: ")
+                                    append(diagnosticPrefs.getLong("last_abnormal_exit_time", 0L))
+                                    append("\n\n")
+                                    append(crashTrace)
+                                }
+                                clipboard.setPrimaryClip(ClipData.newPlainText("Log crash Hiono", fullLog))
+                                Toast.makeText(ctx, "Log crash berhasil disalin", Toast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            Text(
+                                "Detail stack trace belum tersedia. Catatan Android hanya dapat dibaca setelah Hiono dibuka kembali. Pada Android 11 ke atas, log akan muncul di sini jika sistem menyediakan detailnya.",
+                                color = Color(0xFF526B86), fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
                 if (selectedCategory == "Animasi") {
                 Section("Animasi perpindahan halaman") {
                     SwitchRow("Aktifkan animasi halaman", cfg.pageAnimEnabled) {
@@ -334,6 +374,7 @@ private fun SettingsCategoryGrid(onSelect: (String) -> Unit) {
         Triple("Teks", "Font dan label aplikasi", "text"),
         Triple("Layar kunci", "Kunci & multitasking", "lock"),
         Triple("Animasi", "Efek geser dan transisi halaman", "motion"),
+        Triple("Diagnostik", "Lihat dan salin log crash", "more"),
         Triple("Lainnya", "Default, susunan, dan info", "more"),
     )
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
