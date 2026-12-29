@@ -114,6 +114,8 @@ class MainActivity : ComponentActivity() {
         worker.execute {
             val list = runCatching { loadApps(app) }.getOrDefault(emptyList())
             runOnUiThread { if (!isDestroyed) apps = list }
+            // panaskan cache ikon di latar agar halaman berikutnya tidak muncul telat saat digeser
+            list.take(96).forEach { runCatching { IconCache.bakeSync(app, it) } }
             // Jangan memanggang seluruh ikon sekaligus: itu menghabiskan CPU dan RAM
             // tepat saat launcher sedang dibuka. AppIcon akan mengisi cache sesuai kebutuhan.
         }

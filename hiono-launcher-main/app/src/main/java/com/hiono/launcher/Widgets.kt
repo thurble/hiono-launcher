@@ -359,7 +359,7 @@ private fun Pill(label: String, onClick: () -> Unit) {
 @Composable
 fun WidgetFrame(
     item: WidgetItem, areaW: Float, areaH: Float, edit: Boolean,
-    ctl: WidgetController, onStyle: (WidgetItem) -> Unit,
+    ctl: WidgetController, onStyle: (WidgetItem) -> Unit, onPageMove: (Int) -> Unit = {},
 ) {
     val dens = LocalDensity.current.density
     var live by remember(item) { mutableStateOf(item) }
@@ -368,7 +368,7 @@ fun WidgetFrame(
     val canCfg = remember(item.appWidgetId) { item.kind == "sys" && ctl.canReconfigure(item) }
     val w = live.w.coerceIn(90f, maxOf(areaW, 90f))
     val h = live.h.coerceIn(64f, 900f)
-    val x = live.x.coerceIn(0f, maxOf(areaW - w, 0f))
+    val x = if (dragging) live.x.coerceIn(-w * 0.6f, areaW - w * 0.4f) else live.x.coerceIn(0f, maxOf(areaW - w, 0f))
     val y = live.y.coerceIn(0f, maxOf(areaH - h, 0f))
     // Posisi mengikuti jari tanpa jeda saat diseret, lalu kembali halus dengan pegas saat dilepas.
     val settledX by animateFloatAsState(
@@ -407,12 +407,27 @@ fun WidgetFrame(
                     .pointerInput(item.uid) {
                         detectDragGestures(
                             onDragStart = { dragging = true },
-                            onDragEnd = { dragging = false; ctl.update(live) },
-                            onDragCancel = { dragging = false; ctl.update(live) },
+                            onDragEnd = {
+                                dragging = false
+                                // seret melewati tepi kiri/kanan = pindah ke halaman sebelah
+                                val cx = live.x + live.w / 2f
+                                val np = when {
+                                    cx < 0f -> item.page - 1
+                                    cx > areaW -> item.page + 1
+                                    else -> item.page
+                                }.coerceAtLeast(0)
+                                val maxX = maxOf(areaW - live.w, 0f)
+                                if (np != item.page) {
+                                    val moved = live.copy(page = np, x = if (np > item.page) 0f else maxX)
+                                    ctl.update(moved)
+                                    onPageMove(np)
+                                } else ctl.update(live.copy(x = live.x.coerceIn(0f, maxX)))
+                            },
+                            onDragCancel = { dragging = false; ctl.update(live.copy(x = live.x.coerceIn(0f, maxOf(areaW - live.w, 0f)))) },
                         ) { change, drag ->
                             change.consume()
                             live = live.copy(
-                                x = (live.x + drag.x / dens).coerceIn(0f, maxOf(areaW - live.w, 0f)),
+                                x = (live.x + drag.x / dens).coerceIn(-live.w * 0.6f, areaW - live.w * 0.4f),
                                 y = (live.y + drag.y / dens).coerceIn(0f, maxOf(areaH - live.h, 0f)),
                             )
                         }

@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.*
@@ -119,7 +120,7 @@ fun Modifier.safeBlur(radius: Dp): Modifier = if (Build.VERSION.SDK_INT >= 31) t
 fun Modifier.popupGlass(shape: Shape, opacity: Float = 0.92f): Modifier {
     val dark = LocalPopupDark.current
     val base = if (dark) Color(0xFF182B40) else Color(0xFF6F9FD0)
-    val strength = opacity.coerceIn(0.82f, 0.96f)
+    val strength = opacity.coerceIn(0.7f, 0.96f) - 0.14f
     return this.clip(shape)
         .background(base.copy(strength))
         .background(Brush.verticalGradient(listOf(Color.White.copy(if (dark) .20f else .52f), Color.White.copy(.13f), Color.Transparent)))
@@ -131,16 +132,7 @@ fun Modifier.popupGlass(shape: Shape, opacity: Float = 0.92f): Modifier {
  * Tanpa blur sistem skrim otomatis lebih pekat agar isi tetap terbaca dan tidak "bolong".
  */
 @Composable
-fun Modifier.liquidScrim(strength: Float = 0f): Modifier {
-    val dark = LocalPopupDark.current
-    val colors = if (dark) {
-        listOf(Color(0xFF101A28), Color(0xFF1B3048), Color(0xFF142337))
-    } else {
-        listOf(Color(0xFF9FC9EE), Color(0xFF7FA9D2), Color(0xFFB7D5F1))
-    }
-    // Opaque backdrop: tidak ada teks/ikon home yang menembus popup di Android 7–11.
-    return background(Brush.verticalGradient(colors))
-}
+fun Modifier.liquidScrim(strength: Float = 0f): Modifier = this
 
 /**
  * Latar penuh & pekat untuk semua popup dan layar Pengaturan: gradien biru lembut + dua cahaya radial.
@@ -169,20 +161,12 @@ fun LiquidBackdrop(modifier: Modifier = Modifier) {
 /** Bentuk squircle iOS (superellipse n=5), sama dengan bentuk ikon yang dipanggang. */
 object SquircleShape : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val p = Path()
-        val a = size.width / 2f
-        val b = size.height / 2f
-        val steps = 96
-        for (k in 0..steps) {
-            val t = 2.0 * Math.PI * k / steps
-            val c = cos(t)
-            val s = sin(t)
-            val x = a + a * sign(c) * abs(c).pow(0.4)
-            val y = b + b * sign(s) * abs(s).pow(0.4)
-            if (k == 0) p.moveTo(x.toFloat(), y.toFloat()) else p.lineTo(x.toFloat(), y.toFloat())
-        }
-        p.close()
-        return Outline.Generic(p)
+        val r = minOf(size.width, size.height) * 0.235f
+        return Outline.Rounded(
+            androidx.compose.ui.geometry.RoundRect(
+                0f, 0f, size.width, size.height, androidx.compose.ui.geometry.CornerRadius(r, r),
+            ),
+        )
     }
 }
 
@@ -246,7 +230,19 @@ fun HionoApp(
         value = withContext(Dispatchers.IO) { loadClockBg(ctx) }
     }
 
-    val visible = remember(apps, hidden) { apps.filter { it.key !in hidden } }
+    var shownApps by remember { mutableStateOf(apps) }
+    var uninstalling by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(apps) {
+        val keys = apps.map { it.key }.toSet()
+        val gone = shownApps.filter { it.key !in keys }
+        if (gone.isEmpty() || shownApps.isEmpty()) { shownApps = apps; uninstalling = emptySet(); return@LaunchedEffect }
+        uninstalling = gone.map { it.key }.toSet()
+        shownApps = apps + gone
+        delay(300)
+        shownApps = apps
+        uninstalling = emptySet()
+    }
+    val visible = remember(shownApps, hidden) { shownApps.filter { it.key !in hidden } }
     val byKey = remember(visible) { visible.associateBy { it.key } }
     val inFolder = remember(folders) { folders.flatMap { it.keys }.toSet() }
     val folderApps = remember(folders, byKey) { folders.associate { f -> f.id to f.keys.mapNotNull { byKey[it] } } }
@@ -273,7 +269,7 @@ fun HionoApp(
     val drawerVisible by remember { derivedStateOf { pAnim.value > 0.01f } }
     val setBlurNow by rememberUpdatedState(setBlur)
     LaunchedEffect(Unit) {
-        snapshotFlow { (pAnim.value * 80f / 6f).roundToInt() * 6 }
+        snapshotFlow { (maxOf(pAnim.value, dimAnim.value) * 80f / 6f).roundToInt() * 6 }
             .distinctUntilChanged()
             .collect { setBlurNow(it) }
     }
@@ -370,7 +366,7 @@ fun HionoApp(
     val lay = remember(blurOn) {
         val m = Modifier.graphicsLayer {
             val p = pAnim.value
-            alpha = 1f - p * 0.85f
+            alpha = (1f - p * 0.85f) * (1f - dimAnim.value)
             scaleX = 1f - p * 0.06f
             scaleY = 1f - p * 0.06f
         }
@@ -394,12 +390,12 @@ fun HionoApp(
     CompositionLocalProvider(
         LocalBlurOk provides blurOk, LocalPopupDark provides popupDark,
         LocalEditMode provides edit, LocalJiggle provides jig,
-        LocalRemovingApps provides removingKeys,
+        LocalRemovingApps provides (removingKeys + uninstalling),
         LocalFolderApps provides folderApps, LocalLabel provides labelStyle,
         LocalIconShape provides when (cfg.iconShape) {
             "rounded" -> RoundedCornerShape(22.dp)
             "circle" -> CircleShape
-            "square" -> androidx.compose.ui.graphics.RectangleShape
+            "square" -> RoundedCornerShape(10.dp)
             else -> SquircleShape
         },
     ) {
@@ -415,13 +411,20 @@ fun HionoApp(
             onLaunch = open, onMenu = { menuApp = it },
             onDock = { saveDock(it) }, onReorder = { a, b -> reorder(a, b) }, modifier = lay,
         )
-        if (drawerVisible) DrawerLayer(visible, { pAnim.value }, true, cfg, blurOn, { setDrawer(false) }, open) { menuApp = it }
+        if (drawerVisible) Box(Modifier.graphicsLayer { alpha = 1f - dimAnim.value }) {
+            DrawerLayer(visible, { pAnim.value }, true, cfg, blurOn, { setDrawer(false) }, open) { menuApp = it }
+        }
 
         // Backdrop tunggal, pekat, untuk seluruh popup: tidak ada teks home yang terlihat di belakangnya.
-        if (popup) LiquidBackdrop()
+        if (popup) {
+            if (blurOk && Build.VERSION.SDK_INT >= 31) {
+                // wallpaper diburamkan oleh sistem; hanya redup tipis, tanpa teks/ikon home
+                Box(Modifier.fillMaxSize().noRipple { }.background(Color(0xFF0B1422).copy(if (popupDark) .34f else .14f)))
+            } else LiquidBackdrop()
+        }
 
         AnimatedVisibility(
-            visible = edit && !drawerVisible,
+            visible = edit && !drawerVisible && !popup,
             enter = fadeIn(tween(220)) + slideInVertically { -it / 2 },
             exit = fadeOut(tween(150)) + slideOutVertically { -it / 2 },
         ) {
@@ -604,6 +607,7 @@ fun StandardHome(
     modifier: Modifier = Modifier,
 ) {
     val bounds = remember { HashMap<String, Rect>() }
+    val pageScope = rememberCoroutineScope()
     var dockRect by remember { mutableStateOf<Rect?>(null) }
     var dragApp by remember { mutableStateOf<AppInfo?>(null) }
     var dragFromDock by remember { mutableStateOf(false) }
@@ -651,12 +655,12 @@ fun StandardHome(
         derivedStateOf {
             val a = dragApp
             if (a == null || !dragMoved || dockRect?.contains(dragPos) == true) null
-            else bounds.entries.firstOrNull { it.key != a.key && it.value.contains(dragPos) }?.key
+            else bounds.entries.firstOrNull { it.key != a.key && it.value.deflate(minOf(it.value.width, it.value.height) * 0.22f).contains(dragPos) }?.key
         }
     }
     LaunchedEffect(hoverKey) {
         val k = hoverKey ?: return@LaunchedEffect
-        delay(150)
+        delay(90)
         val a = dragApp ?: return@LaunchedEffect
         if (k in restKeys.value) reorderNow.value(a.key, k)
     }
@@ -729,6 +733,7 @@ fun StandardHome(
                 // pager selebar layar (tanpa padding) agar halaman tidak terpotong saat digeser
                 HorizontalPager(
                     state = pager,
+                    beyondViewportPageCount = 1,
                     modifier = Modifier.fillMaxSize().padding(bottom = dotsH),
                     verticalAlignment = Alignment.Top,
                     flingBehavior = PagerDefaults.flingBehavior(
@@ -762,10 +767,10 @@ fun StandardHome(
                                         rotationY = offset * 18f
                                     }
                                     else -> {
-                                        alpha = 1f - 0.12f * distance
-                                        val scale = 1f - 0.025f * distance
-                                        scaleX = scale; scaleY = scale
-                                        translationX = -offset * size.width * 0.10f
+                                        // geser asli tanpa paralaks: tidak ada tepi halaman yang terlihat terpotong
+                                        alpha = 1f
+                                        scaleX = 1f; scaleY = 1f
+                                        translationX = 0f
                                         rotationY = 0f
                                     }
                                 }
@@ -785,12 +790,16 @@ fun StandardHome(
                                 )
                             }
                             ctl.items.filter { it.page == i }.forEach { wi ->
-                                key(wi.uid) { WidgetFrame(wi, areaW.value, pageH.value, edit, ctl, onStyleWidget) }
+                                key(wi.uid) {
+                                    WidgetFrame(wi, areaW.value, pageH.value, edit, ctl, onStyleWidget) { np ->
+                                        pageScope.launch { delay(160); pager.animateScrollToPage(np) }
+                                    }
+                                }
                             }
                         }
                     }
                 }
-                PageDots(pageCount, pager.currentPage, Modifier.align(Alignment.BottomCenter))
+                if (cfg.showDots) PageDots(pageCount, pager.currentPage, Modifier.align(Alignment.BottomCenter))
             }
             if (cfg.showDock) {
                 DockBar(
@@ -827,6 +836,16 @@ fun DragGhost(app: AppInfo, size: Dp, pos: () -> Offset) {
 
 /** Grid rapi: lebar sel = lebar halaman / kolom, tinggi sel = tinggi halaman / baris. Sel null = kosong (tertutup widget). */
 @Composable
+private fun Modifier.slideTo(target: IntOffset): Modifier {
+    val anim = remember { androidx.compose.animation.core.Animatable(target, IntOffset.VectorConverter) }
+    LaunchedEffect(target) {
+        if (anim.targetValue != target) anim.animateTo(target, spring(dampingRatio = 0.82f, stiffness = 520f))
+    }
+    return this.offset { anim.value }
+}
+
+/** Grid rapi: tiap ikon punya posisi sendiri dan meluncur halus saat urutan berubah (pindah, sembunyikan, hapus). */
+@Composable
 fun IconGrid(
     list: List<AppInfo?>, cfg: Cfg, cellH: Dp, onLaunch: (AppInfo) -> Unit, onBadge: (AppInfo) -> Unit,
     bounds: MutableMap<String, Rect>, dragKey: String?, onHold: (AppInfo, Offset) -> Unit,
@@ -837,24 +856,24 @@ fun IconGrid(
         val want = cfg.iconSize.dp
         val fit = cellW - 14.dp
         val icon = if (want < fit) want else fit
-        Column {
-            list.chunked(cfg.cols).forEach { row ->
-                Row(Modifier.fillMaxWidth().height(cellH)) {
-                    row.forEach { a ->
-                        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                            if (a != null) {
-                                key(a.key) {
-                                    AppIcon(
-                                        app = a, size = icon, label = cfg.showLabel,
-                                        onClick = { onLaunch(a) }, onLong = {},
-                                        bounds = bounds, hidden = dragKey == a.key,
-                                        onDragStart = { pos -> onHold(a, pos) }, badge = { onBadge(a) },
-                                    )
-                                }
-                            }
+        val dens = LocalDensity.current
+        val cw = with(dens) { cellW.roundToPx() }
+        val ch = with(dens) { cellH.roundToPx() }
+        val rowsUsed = (list.size + cfg.cols - 1) / cfg.cols
+        Box(Modifier.fillMaxWidth().height(cellH * rowsUsed)) {
+            list.forEachIndexed { i, a ->
+                if (a != null) {
+                    key(a.key) {
+                        val target = IntOffset((i % cfg.cols) * cw, (i / cfg.cols) * ch)
+                        Box(Modifier.size(cellW, cellH).slideTo(target), contentAlignment = Alignment.Center) {
+                            AppIcon(
+                                app = a, size = icon, label = cfg.showLabel,
+                                onClick = { onLaunch(a) }, onLong = {},
+                                bounds = bounds, hidden = dragKey == a.key,
+                                onDragStart = { pos -> onHold(a, pos) }, badge = { onBadge(a) },
+                            )
                         }
                     }
-                    repeat(cfg.cols - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }

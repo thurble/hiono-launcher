@@ -103,6 +103,7 @@ data class Cfg(
     val pageAnimEnabled: Boolean = true,
     val pageAnimStyle: String = "slide",
     val pageAnimDuration: Int = 320,
+    val showDots: Boolean = false,
 )
 
 /** Tinggi kartu jam/banner (dp). Tidak pernah lebih kecil dari isi teksnya. */
@@ -285,6 +286,7 @@ class Prefs(ctx: Context) {
             pageAnimEnabled = sp.getBoolean("pageAnimEnabled", d.pageAnimEnabled),
             pageAnimStyle = sp.getString("pageAnimStyle", d.pageAnimStyle) ?: d.pageAnimStyle,
             pageAnimDuration = sp.getInt("pageAnimDuration", d.pageAnimDuration),
+            showDots = sp.getBoolean("showDots", d.showDots),
         )
     }
 
@@ -307,6 +309,7 @@ class Prefs(ctx: Context) {
             .putBoolean("pageAnimEnabled", c.pageAnimEnabled)
             .putString("pageAnimStyle", c.pageAnimStyle)
             .putInt("pageAnimDuration", c.pageAnimDuration)
+            .putBoolean("showDots", c.showDots)
             .apply()
     }
 }
@@ -340,20 +343,8 @@ object IconCache {
 
     private fun squircle(l: Float, t: Float, r: Float, b: Float): Path {
         val p = Path()
-        val a = (r - l) / 2f
-        val bb = (b - t) / 2f
-        val cx = l + a
-        val cy = t + bb
-        val steps = 120
-        for (k in 0..steps) {
-            val th = 2.0 * Math.PI * k / steps
-            val c = Math.cos(th)
-            val s = Math.sin(th)
-            val x = cx + a * Math.signum(c) * Math.pow(Math.abs(c), 0.4)
-            val y = cy + bb * Math.signum(s) * Math.pow(Math.abs(s), 0.4)
-            if (k == 0) p.moveTo(x.toFloat(), y.toFloat()) else p.lineTo(x.toFloat(), y.toFloat())
-        }
-        p.close()
+        val rad = (r - l) * 0.235f
+        p.addRoundRect(RectF(l, t, r, b), rad, rad, Path.Direction.CW)
         return p
     }
 
