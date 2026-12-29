@@ -341,7 +341,7 @@ fun HionoApp(
             scaleX = 1f - p * 0.06f
             scaleY = 1f - p * 0.06f
         }
-        if (blurOn) m.blur(22.dp) else m
+        if (blurOn) m.safeBlur(22.dp) else m
     }
     val bgBrush = remember { Brush.verticalGradient(listOf(Color.Black.copy(.15f), Color.Black.copy(.35f))) }
 
@@ -940,7 +940,7 @@ fun DrawerLayer(
                 scaleX = sc; scaleY = sc
             }
             // saat ada popup di atas drawer, drawer ikut di-blur (hanya diam, jadi murah)
-            .then(if (blurred) Modifier.blur(20.dp) else Modifier)
+            .then(if (blurred) Modifier.safeBlur(20.dp) else Modifier)
             .liquidScrim(0.02f)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .windowInsetsPadding(WindowInsets.systemBars)
