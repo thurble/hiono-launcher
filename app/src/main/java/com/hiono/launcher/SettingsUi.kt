@@ -100,9 +100,9 @@ fun SettingsScreen(
     ) {
         // Lapisan cahaya buram di belakang panel, bukan bidang putih/hitam polos.
         Box(Modifier.align(Alignment.TopEnd).padding(top = 90.dp, end = (-55).dp).size(230.dp)
-            .clip(CircleShape).background(Color(0xFF75B9F5).copy(.48f)).blur(58.dp))
+            .clip(CircleShape).background(Color(0xFF75B9F5).copy(.48f)).safeBlur(58.dp))
         Box(Modifier.align(Alignment.BottomStart).padding(start = (-70).dp, bottom = 90.dp).size(250.dp)
-            .clip(CircleShape).background(Color(0xFF9A8BEF).copy(.30f)).blur(64.dp))
+            .clip(CircleShape).background(Color(0xFF9A8BEF).copy(.30f)).safeBlur(64.dp))
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars)) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
@@ -378,8 +378,8 @@ private fun LockScreenPreview(onClose: () -> Unit) {
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.align(Alignment.TopEnd).padding(top = 130.dp, end = (-50).dp).size(220.dp).clip(CircleShape).background(Color.White.copy(.28f)).blur(54.dp))
-        Box(Modifier.align(Alignment.BottomStart).padding(start = (-60).dp, bottom = 130.dp).size(240.dp).clip(CircleShape).background(Color(0xFF7CC8FF).copy(.5f)).blur(60.dp))
+        Box(Modifier.align(Alignment.TopEnd).padding(top = 130.dp, end = (-50).dp).size(220.dp).clip(CircleShape).background(Color.White.copy(.28f)).safeBlur(54.dp))
+        Box(Modifier.align(Alignment.BottomStart).padding(start = (-60).dp, bottom = 130.dp).size(240.dp).clip(CircleShape).background(Color(0xFF7CC8FF).copy(.5f)).safeBlur(60.dp))
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).padding(horizontal = 24.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Text("HIONO", color = Color.White.copy(.85f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -408,7 +408,7 @@ private fun LockScreenPreview(onClose: () -> Unit) {
 @Composable
 private fun MultitaskingPreview(onClose: () -> Unit) {
     Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF9FC9EE), Color(0xFF718FB7), Color(0xFFD8E8F8))))) {
-        Box(Modifier.align(Alignment.TopEnd).padding(top = 90.dp, end = (-50).dp).size(220.dp).clip(CircleShape).background(Color.White.copy(.32f)).blur(56.dp))
+        Box(Modifier.align(Alignment.TopEnd).padding(top = 90.dp, end = (-50).dp).size(220.dp).clip(CircleShape).background(Color.White.copy(.32f)).safeBlur(56.dp))
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).padding(horizontal = 22.dp, vertical = 20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
