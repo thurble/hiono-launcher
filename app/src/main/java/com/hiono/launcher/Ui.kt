@@ -474,11 +474,7 @@ fun HionoApp(
                 onClose = { folderChooser = null },
             )
         }
-        AnimatedVisibility(
-            visible = showSettings,
-            enter = fadeIn(tween(220)) + scaleIn(initialScale = 0.965f, animationSpec = tween(260)),
-            exit = fadeOut(tween(160)) + scaleOut(targetScale = 0.985f, animationSpec = tween(160)),
-        ) {
+        if (showSettings) {
             SettingsScreen(
                 cfg = cfg, tick = tick, popupDark = popupDark,
                 onPopupDark = { popupDark = it; popupThemePrefs.edit().putBoolean("dark", it).apply() },
