@@ -1,6 +1,6 @@
 # Hiono Launcher
 
-Launcher Android bergaya iOS (liquid glass) dibuat dengan Jetpack Compose.
+Launcher Android bergaya iOS (liquid glass, squircle, folder, widget di layar utama) dibuat dengan Jetpack Compose.
 
 ## Build lewat GitHub Actions
 

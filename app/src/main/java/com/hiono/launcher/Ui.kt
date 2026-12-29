@@ -65,6 +65,31 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.ui.composed
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.Typeface as ComposeTypeface
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sign
+import kotlin.math.sin
 
 /** Efek kaca ringan (untuk dock, kartu jam, bar pencarian). */
 fun Modifier.glass(shape: Shape, a: Float = 0.16f, base: Float = 0.17f): Modifier = this
@@ -105,6 +130,52 @@ fun Modifier.liquidScrim(strength: Float = 0f): Modifier {
     )
 }
 
+// ---------------------------------------------------------------- bentuk, font, state global UI
+
+/** Bentuk squircle iOS (superellipse n=5), sama dengan bentuk ikon yang dipanggang. */
+object SquircleShape : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val p = Path()
+        val a = size.width / 2f
+        val b = size.height / 2f
+        val steps = 96
+        for (k in 0..steps) {
+            val t = 2.0 * Math.PI * k / steps
+            val c = cos(t)
+            val s = sin(t)
+            val x = a + a * sign(c) * abs(c).pow(0.4)
+            val y = b + b * sign(s) * abs(s).pow(0.4)
+            if (k == 0) p.moveTo(x.toFloat(), y.toFloat()) else p.lineTo(x.toFloat(), y.toFloat())
+        }
+        p.close()
+        return Outline.Generic(p)
+    }
+}
+
+class LabelStyle(val size: Int, val color: Color, val bold: Boolean)
+
+val LocalLabel = staticCompositionLocalOf { LabelStyle(11, Color.White, false) }
+val LocalEditMode = staticCompositionLocalOf { false }
+val LocalJiggle = staticCompositionLocalOf<State<Float>> { mutableFloatStateOf(0f) }
+/** id folder -> aplikasi di dalamnya (untuk gambar ikon folder). */
+val LocalFolderApps = staticCompositionLocalOf<Map<String, List<AppInfo>>> { emptyMap() }
+
+fun appFont(ctx: android.content.Context, name: String): FontFamily = when (name) {
+    "custom" -> runCatching {
+        FontFamily(ComposeTypeface(android.graphics.Typeface.createFromFile(fontFile(ctx))))
+    }.getOrDefault(FontFamily.SansSerif)
+    "serif" -> FontFamily.Serif
+    "mono" -> FontFamily.Monospace
+    "condensed" -> FontFamily(
+        ComposeTypeface(android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.NORMAL)),
+    )
+    else -> FontFamily.SansSerif
+}
+
+private val Red = Color(0xFFFF453A)
+
+// ---------------------------------------------------------------- aplikasi utama
+
 @Composable
 fun HionoApp(
     apps: List<AppInfo>, drawerOpen: Boolean, tick: Int, widgets: WidgetController, blurOk: Boolean,
@@ -116,46 +187,63 @@ fun HionoApp(
     var showSettings by remember { mutableStateOf(false) }
     var showPicker by remember { mutableStateOf(false) }
     var styleItem by remember { mutableStateOf<WidgetItem?>(null) }
-    var editWidgets by remember { mutableStateOf(false) }
+    var edit by remember { mutableStateOf(false) }
     var dockKeys by remember { mutableStateOf(prefs.dock()) }
     var order by remember { mutableStateOf(prefs.order()) }
     var bgVer by remember { mutableIntStateOf(0) }
+    var fontVer by remember { mutableIntStateOf(0) }
     var menuApp by remember { mutableStateOf<AppInfo?>(null) }
-    // gambar banner dimuat di thread latar (dulu di main thread -> patah-patah)
+    var folders by remember { mutableStateOf(prefs.folders()) }
+    var hidden by remember { mutableStateOf(prefs.hidden()) }
+    var openFolder by remember { mutableStateOf<String?>(null) }
+    var showAddMenu by remember { mutableStateOf(false) }
+    var showFolderEditor by remember { mutableStateOf(false) }
+    var folderChooser by remember { mutableStateOf<AppInfo?>(null) }
+    var curPage by remember { mutableIntStateOf(0) }
+    // gambar banner dimuat di thread latar
     val clockBg by produceState<ImageBitmap?>(null, bgVer) {
         value = withContext(Dispatchers.IO) { loadClockBg(ctx) }
     }
 
-    val ordered = remember(apps, order) {
+    val visible = remember(apps, hidden) { apps.filter { it.key !in hidden } }
+    val byKey = remember(visible) { visible.associateBy { it.key } }
+    val inFolder = remember(folders) { folders.flatMap { it.keys }.toSet() }
+    val folderApps = remember(folders, byKey) { folders.associate { f -> f.id to f.keys.mapNotNull { byKey[it] } } }
+    val ordered = remember(visible, folders, inFolder, order) {
         val idx = order.withIndex().associate { it.value to it.index }
-        apps.sortedWith(compareBy<AppInfo>({ idx[it.key] ?: Int.MAX_VALUE }, { it.label.lowercase() }))
+        val all = visible.filter { it.key !in inFolder } + folders.map { it.asApp() }
+        all.sortedWith(compareBy<AppInfo>({ idx[it.key] ?: Int.MAX_VALUE }, { it.label.lowercase() }))
     }
-    val dock = remember(apps, dockKeys, cfg.dockMax) {
-        (dockKeys ?: defaultDock(ctx, apps)).mapNotNull { k -> apps.find { it.key == k } }.take(cfg.dockMax)
+    val dock = remember(visible, dockKeys, cfg.dockMax) {
+        (dockKeys ?: defaultDock(ctx, visible)).mapNotNull { k -> byKey[k] }.take(cfg.dockMax)
     }
     val rest = remember(ordered, dock) {
         val s = dock.map { it.key }.toSet()
         ordered.filter { it.key !in s }
     }
 
-    val popup = showSettings || menuApp != null || showPicker || styleItem != null
+    val popup = showSettings || menuApp != null || showPicker || styleItem != null || openFolder != null ||
+        showAddMenu || showFolderEditor || folderChooser != null
     val pAnim = animateFloatAsState(if (drawerOpen) 1f else 0f, tween(300), label = "drawer")
     val dimAnim = animateFloatAsState(if (popup) 1f else 0f, tween(220), label = "popupDim")
     val drawerVisible by remember { derivedStateOf { pAnim.value > 0.01f } }
     val setBlurNow by rememberUpdatedState(setBlur)
-    // Blur wallpaper (jendela) ikut animasi buka/tutup, bertahap per 6px supaya WindowManager tidak dibanjiri update.
     LaunchedEffect(Unit) {
         snapshotFlow { (maxOf(pAnim.value, dimAnim.value) * 80f / 6f).roundToInt() * 6 }
             .distinctUntilChanged()
             .collect { setBlurNow(it) }
     }
-    BackHandler(drawerOpen || popup || editWidgets) {
+    BackHandler(drawerOpen || popup || edit) {
         when {
             styleItem != null -> styleItem = null
             showPicker -> showPicker = false
+            folderChooser != null -> folderChooser = null
+            showFolderEditor -> showFolderEditor = false
+            showAddMenu -> showAddMenu = false
             menuApp != null -> menuApp = null
             showSettings -> showSettings = false
-            editWidgets -> editWidgets = false
+            openFolder != null -> openFolder = null
+            edit -> edit = false
             else -> setDrawer(false)
         }
     }
@@ -175,10 +263,51 @@ fun HionoApp(
         order = keys
         prefs.setOrder(keys)
     }
+    fun saveFolders(l: List<Folder>) { folders = l; prefs.setFolders(l) }
+    fun newFolder(name: String, keys: List<String>) {
+        if (keys.isEmpty()) return
+        val f = Folder(java.util.UUID.randomUUID().toString().take(8), name.trim().ifBlank { "Folder" }, keys)
+        val ks = ordered.map { it.key }.toMutableList()
+        val at = ks.indexOfFirst { it in keys }.coerceAtLeast(0)
+        ks.removeAll(keys.toSet())
+        ks.add(at.coerceAtMost(ks.size), f.asApp().key)
+        order = ks
+        prefs.setOrder(ks)
+        saveFolders(folders + f)
+    }
+    fun leaveFolder(key: String) {
+        val l = folders.mapNotNull { f ->
+            if (key in f.keys) {
+                val k = f.keys - key
+                if (k.isEmpty()) null else f.copy(keys = k)
+            } else f
+        }
+        saveFolders(l)
+        if (openFolder != null && l.none { it.id == openFolder }) openFolder = null
+    }
+    fun deleteFolder(id: String) {
+        saveFolders(folders.filter { it.id != id })
+        if (openFolder == id) openFolder = null
+    }
+    fun hide(key: String) {
+        val h = hidden + key
+        hidden = h
+        prefs.setHidden(h)
+        if (dock.any { it.key == key }) saveDock(dock.filter { it.key != key })
+    }
+    fun unhide(key: String) {
+        val h = hidden - key
+        hidden = h
+        prefs.setHidden(h)
+    }
+    fun go(i: android.content.Intent) {
+        runCatching { ctx.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
 
-    val open: (AppInfo) -> Unit = { launchApp(ctx, it); setDrawer(false) }
-    val std = cfg.mode == "standard"
-    // Blur Compose (RenderEffect) hanya aktif saat ada popup. Dibaca lewat lambda agar tidak recompose tiap frame.
+    val open: (AppInfo) -> Unit = { a ->
+        if (a.isFolder) openFolder = a.cls
+        else { launchApp(ctx, a, LaunchOrigin.take()); setDrawer(false) }
+    }
     val blurOn = popup && Build.VERSION.SDK_INT >= 31
     val lay = remember(blurOn) {
         val m = Modifier.graphicsLayer {
@@ -191,31 +320,101 @@ fun HionoApp(
     }
     val bgBrush = remember { Brush.verticalGradient(listOf(Color.Black.copy(.15f), Color.Black.copy(.35f))) }
 
-    CompositionLocalProvider(LocalBlurOk provides blurOk) {
+    // goyang ala iOS di mode edit (satu animasi dipakai semua ikon)
+    val jig: State<Float> = if (edit) {
+        val t = rememberInfiniteTransition(label = "jig")
+        t.animateFloat(-1f, 1f, infiniteRepeatable(tween(130, easing = LinearEasing), RepeatMode.Reverse), label = "j")
+    } else remember { mutableFloatStateOf(0f) }
+    val font = remember(cfg.font, fontVer) { appFont(ctx, cfg.font) }
+    val labelStyle = remember(cfg.labelSize, cfg.labelColor, cfg.labelBold) {
+        LabelStyle(cfg.labelSize, Color(cfg.labelColor), cfg.labelBold)
+    }
+    val tracking = if (cfg.font == "ios") (-0.2).sp else 0.sp
+    val clockTopY = if (curPage == 0 && cfg.showClock) clockCardHeight(cfg).value + 8f else 0f
+
+    ProvideTextStyle(TextStyle(fontFamily = font, letterSpacing = tracking)) {
+    CompositionLocalProvider(
+        LocalBlurOk provides blurOk, LocalEditMode provides edit, LocalJiggle provides jig,
+        LocalFolderApps provides folderApps, LocalLabel provides labelStyle,
+    ) {
     Box(Modifier.fillMaxSize().background(bgBrush)) {
-        if (std) {
-            StandardHome(
-                rest = rest, dock = dock, cfg = cfg, clockBg = clockBg, ctl = widgets,
-                editWidgets = editWidgets, setEdit = { editWidgets = it },
-                onAddWidget = { showPicker = true }, onStyleWidget = { styleItem = it },
-                onSearch = { setDrawer(true) }, onSettings = { showSettings = true },
-                onLaunch = open, onMenu = { menuApp = it },
-                onDock = { saveDock(it) }, onReorder = { a, b -> reorder(a, b) }, modifier = lay,
-            )
-        } else {
-            HomeLayer(
-                dock, cfg, clockBg, widgets, editWidgets, { editWidgets = it },
-                { showPicker = true }, { styleItem = it },
-                { setDrawer(true) }, { showSettings = true }, open, { menuApp = it }, lay,
-            )
+        StandardHome(
+            rest = rest, dock = dock, cfg = cfg, clockBg = clockBg, ctl = widgets,
+            edit = edit, setEdit = { edit = it }, onStyleWidget = { styleItem = it },
+            onRemoveClock = { cfg = cfg.copy(showClock = false).also { prefs.save(it) } },
+            onPage = { curPage = it },
+            onSearch = { setDrawer(true) }, onSettings = { showSettings = true },
+            onLaunch = open, onMenu = { menuApp = it },
+            onDock = { saveDock(it) }, onReorder = { a, b -> reorder(a, b) }, modifier = lay,
+        )
+        if (drawerVisible) DrawerLayer(visible, { pAnim.value }, true, cfg, blurOn, { setDrawer(false) }, open) { menuApp = it }
+        AnimatedVisibility(
+            visible = edit && !drawerVisible,
+            enter = fadeIn(tween(220)) + slideInVertically { -it / 2 },
+            exit = fadeOut(tween(150)) + slideOutVertically { -it / 2 },
+        ) {
+            EditBar({ showAddMenu = true }, { showSettings = true }) { edit = false }
         }
-        if (drawerVisible) DrawerLayer(ordered, { pAnim.value }, std, cfg, blurOn, { setDrawer(false) }, open) { menuApp = it }
+        openFolder?.let { fid ->
+            folders.find { it.id == fid }?.let { f ->
+                FolderView(
+                    f, folderApps[f.id].orEmpty(), { n -> saveFolders(folders.map { if (it.id == fid) it.copy(name = n) else it }) },
+                    { a -> launchApp(ctx, a, LaunchOrigin.take()); openFolder = null },
+                    { menuApp = it }, { openFolder = null },
+                )
+            }
+        }
         menuApp?.let { app ->
             val pinned = dock.any { it.key == app.key }
-            AppMenu(app, pinned, { menuApp = null }) {
-                if (pinned) saveDock(dock.filter { it.key != app.key })
-                else if (dock.size < cfg.dockMax) saveDock(dock + app)
+            val owner = folders.find { app.key in it.keys }
+            val acts = buildList<MenuAction> {
+                if (app.isFolder) {
+                    add(MenuAction("Buka folder") { openFolder = app.cls })
+                    add(MenuAction("Hapus folder", Red) { deleteFolder(app.cls) })
+                } else {
+                    add(MenuAction("Info aplikasi") {
+                        go(android.content.Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.parse("package:${app.pkg}"),
+                        ))
+                    })
+                    if (pinned) add(MenuAction("Lepas dari dock") { saveDock(dock.filter { it.key != app.key }) })
+                    else if (dock.size < cfg.dockMax && owner == null) add(MenuAction("Sematkan di dock") { saveDock(dock + app) })
+                    if (owner != null) add(MenuAction("Keluarkan dari folder") { leaveFolder(app.key) })
+                    else if (!pinned) add(MenuAction("Masukkan ke folder") { folderChooser = app })
+                    add(MenuAction("Sembunyikan aplikasi") { hide(app.key) })
+                    add(MenuAction("Copot pemasangan", Red) {
+                        go(android.content.Intent(
+                            android.content.Intent.ACTION_DELETE, android.net.Uri.parse("package:${app.pkg}"),
+                        ))
+                    })
+                }
             }
+            AppMenu(app, acts) { menuApp = null }
+        }
+        if (showAddMenu) {
+            AddMenu(
+                onWidget = { showAddMenu = false; showPicker = true },
+                onFolder = { showAddMenu = false; showFolderEditor = true },
+                onClose = { showAddMenu = false },
+            )
+        }
+        if (showFolderEditor) {
+            FolderEditor(
+                rest.filter { !it.isFolder },
+                { n, k -> newFolder(n, k); showFolderEditor = false },
+            ) { showFolderEditor = false }
+        }
+        folderChooser?.let { app ->
+            FolderChooser(
+                app, folders,
+                onPick = { f ->
+                    saveFolders(folders.map { if (it.id == f.id && app.key !in it.keys) it.copy(keys = it.keys + app.key) else it })
+                    folderChooser = null
+                },
+                onNew = { newFolder("Folder", listOf(app.key)); folderChooser = null },
+                onClose = { folderChooser = null },
+            )
         }
         if (showSettings) {
             SettingsScreen(
@@ -229,71 +428,59 @@ fun HionoApp(
                 },
                 onResetOrder = { order = emptyList(); prefs.setOrder(emptyList()) },
                 onResetDock = { dockKeys = null; prefs.clearDock() },
-                onAddWidget = { showPicker = true },
+                hidden = apps.filter { it.key in hidden }, onUnhide = { unhide(it.key) },
+                onFontPicked = { fontVer++; cfg = cfg.copy(font = "custom").also { prefs.save(it) } },
+                onClearFont = {
+                    fontFile(ctx).delete()
+                    fontVer++
+                    cfg = cfg.copy(font = "ios").also { prefs.save(it) }
+                },
                 onClose = { showSettings = false },
             )
         }
-        if (showPicker) WidgetPicker(widgets) { showPicker = false }
+        if (showPicker) {
+            WidgetPicker(
+                widgets, curPage, clockTopY, !cfg.showClock,
+                { cfg = cfg.copy(showClock = true).also { prefs.save(it) } },
+            ) { showPicker = false }
+        }
         styleItem?.let { si ->
             WidgetStyleDialog(si, { widgets.update(it) }) { styleItem = null }
         }
     }
     }
+    }
 }
 
-/** Mode Drawer: layar utama bersih (jam + pencarian + dock), geser kanan = widget, geser ke atas = semua aplikasi. */
-@Composable
-fun HomeLayer(
-    dock: List<AppInfo>, cfg: Cfg, clockBg: ImageBitmap?, ctl: WidgetController,
-    editWidgets: Boolean, setEdit: (Boolean) -> Unit, onAddWidget: () -> Unit, onStyleWidget: (WidgetItem) -> Unit,
-    onOpen: () -> Unit, onSettings: () -> Unit,
-    onLaunch: (AppInfo) -> Unit, onLong: (AppInfo) -> Unit, modifier: Modifier = Modifier,
-) {
-    val pager = rememberPagerState(initialPage = 1) { 2 }
-    Column(
-        modifier.fillMaxSize()
-            .windowInsetsPadding(WindowInsets.systemBars)
-            .padding(horizontal = 18.dp, vertical = 8.dp)
-            .pointerInput(Unit) {
-                var dy = 0f
-                detectVerticalDragGestures(
-                    onDragStart = { dy = 0f },
-                    onDragEnd = { if (dy < -120f) onOpen() },
-                ) { _, d -> dy += d }
-            },
-    ) {
-        HorizontalPager(
-            state = pager, userScrollEnabled = !editWidgets,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-        ) { i ->
-            if (i == 0) {
-                WidgetPage(ctl, editWidgets, setEdit, onAddWidget, onStyleWidget)
-            } else {
-                Column(Modifier.fillMaxSize()) {
-                    ClockCard(cfg, clockBg, onSettings)
-                    Spacer(Modifier.weight(1f))
-                    Box(
-                        Modifier.align(Alignment.CenterHorizontally).width(38.dp).height(4.dp)
-                            .clip(RoundedCornerShape(2.dp)).background(Color.White.copy(.5f))
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    Row(
-                        Modifier.fillMaxWidth().height(46.dp).glass(RoundedCornerShape(23.dp))
-                            .clickable { onOpen() }.padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Default.Search, null, tint = Color.White.copy(.8f), modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text("Cari aplikasi", color = Color.White.copy(.7f), fontSize = 15.sp)
-                    }
-                }
+// ---------------------------------------------------------------- layar utama
+
+/** Bagi aplikasi ke halaman; sel yang tertutup widget dilewati (ikon mengalir di sekitar widget). */
+private fun layoutPages(
+    rest: List<AppInfo>, cols: Int, rows: Int, rows0: Int, cellW: Float, cellH: Float, headerH: Float,
+    widgets: List<WidgetItem>,
+): List<List<AppInfo?>> {
+    val minPages = (widgets.maxOfOrNull { it.page } ?: 0) + 1
+    val pages = ArrayList<List<AppInfo?>>()
+    var idx = 0
+    var p = 0
+    while ((idx < rest.size || p < minPages) && p < 60) {
+        val r = if (p == 0) rows0 else rows
+        val ws = widgets.filter { it.page == p }
+        val top = if (p == 0) headerH else 0f
+        val cells = ArrayList<AppInfo?>()
+        for (cell in 0 until cols * r) {
+            val cx = (cell % cols) * cellW
+            val cy = top + (cell / cols) * cellH
+            val blocked = ws.any {
+                it.x + 6f < cx + cellW && it.x + it.w - 6f > cx && it.y + 6f < cy + cellH && it.y + it.h - 6f > cy
             }
+            cells += if (blocked || idx >= rest.size) null else rest[idx++]
         }
-        PageDots(2, pager.currentPage, Modifier.align(Alignment.CenterHorizontally))
-        if (cfg.showDock) {
-            DockBar(dock, cfg, onLaunch, onLong)
-        }
+        while (cells.isNotEmpty() && cells.last() == null) cells.removeAt(cells.size - 1)
+        pages += cells
+        p++
     }
+    return pages
 }
 
 @Composable
@@ -304,25 +491,45 @@ private fun PageDots(count: Int, current: Int, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         repeat(count) { n ->
-            Box(
-                Modifier.size(7.dp).clip(CircleShape)
-                    .background(Color.White.copy(if (n == current) .95f else .35f))
-            )
+            val a by animateFloatAsState(if (n == current) .95f else .35f, tween(220), label = "dot")
+            Box(Modifier.size(7.dp).clip(CircleShape).background(Color.White.copy(a)))
+        }
+    }
+}
+
+/** Tahan area kosong (tanpa ikon/widget) untuk masuk mode edit. Ikon mengonsumsi sentuhannya sendiri, jadi tidak ikut terpicu. */
+@Composable
+private fun Modifier.onEmptyLongPress(enabled: Boolean, onLong: () -> Unit): Modifier {
+    val cb by rememberUpdatedState(onLong)
+    return if (!enabled) this else pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = true)
+            var cancelled = false
+            val r = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                while (!cancelled) {
+                    val e = awaitPointerEvent()
+                    val ch = e.changes.firstOrNull { it.id == down.id }
+                    if (ch == null || ch.isConsumed || !ch.pressed ||
+                        (ch.position - down.position).getDistance() > viewConfiguration.touchSlop
+                    ) cancelled = true
+                }
+            }
+            if (r == null) cb()
         }
     }
 }
 
 /**
- * Mode Standar: halaman widget (kiri) + halaman aplikasi ala iOS.
- * Tahan ikon lalu geser untuk memindah (ikon lain bergeser otomatis), seret ke tepi layar untuk pindah halaman,
- * seret ke dock untuk menyematkan, lepas tanpa menggeser untuk membuka menu.
+ * Layar utama ala iOS: halaman aplikasi + widget yang bebas digeser, jam/banner (bisa dihapus), dock.
+ * Tahan area kosong = mode edit. Tahan ikon lalu geser = pindah, seret ke tepi = pindah halaman, seret ke dock = sematkan.
  */
 @Composable
 fun StandardHome(
     rest: List<AppInfo>, dock: List<AppInfo>, cfg: Cfg, clockBg: ImageBitmap?, ctl: WidgetController,
-    editWidgets: Boolean, setEdit: (Boolean) -> Unit, onAddWidget: () -> Unit, onStyleWidget: (WidgetItem) -> Unit,
-    onSearch: () -> Unit, onSettings: () -> Unit, onLaunch: (AppInfo) -> Unit, onMenu: (AppInfo) -> Unit,
-    onDock: (List<AppInfo>) -> Unit, onReorder: (String, String) -> Unit, modifier: Modifier = Modifier,
+    edit: Boolean, setEdit: (Boolean) -> Unit, onStyleWidget: (WidgetItem) -> Unit, onRemoveClock: () -> Unit,
+    onPage: (Int) -> Unit, onSearch: () -> Unit, onSettings: () -> Unit, onLaunch: (AppInfo) -> Unit,
+    onMenu: (AppInfo) -> Unit, onDock: (List<AppInfo>) -> Unit, onReorder: (String, String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val bounds = remember { HashMap<String, Rect>() }
     var dockRect by remember { mutableStateOf<Rect?>(null) }
@@ -334,6 +541,11 @@ fun StandardHome(
     var rootW by remember { mutableFloatStateOf(0f) }
     val restKeys = rememberUpdatedState(rest.map { it.key }.toSet())
     val reorderNow = rememberUpdatedState(onReorder)
+    val editNow by rememberUpdatedState(edit)
+    val pageNow by rememberUpdatedState(onPage)
+    val editT by animateFloatAsState(if (edit) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 300f), label = "editT")
+
+    val launchGuard: (AppInfo) -> Unit = { a -> if (!editNow || a.isFolder) onLaunch(a) }
 
     val startDrag: (AppInfo, Boolean, Offset) -> Unit = { a, fromDock, pos ->
         dragApp = a; dragFromDock = fromDock; dragStart = pos; dragPos = pos; dragMoved = false
@@ -345,6 +557,7 @@ fun StandardHome(
         dragApp = null
         if (!moved) { onMenu(app); return@fin }
         val dr = dockRect
+        if (app.isFolder) return@fin
         if (cfg.showDock && dr != null && dr.contains(pos)) {
             val others = dock.filter { it.key != app.key }
             val idx = others.count { (bounds[it.key]?.center?.x ?: 0f) < pos.x }
@@ -355,7 +568,6 @@ fun StandardHome(
     }
     val finishRef by rememberUpdatedState(finishDrop)
 
-    // Dihitung lewat derivedStateOf supaya menyeret ikon TIDAK me-recompose seluruh layar tiap frame.
     val density = LocalDensity.current
     val edgePx = with(density) { 56.dp.toPx() }
     val edge by remember {
@@ -401,56 +613,78 @@ fun StandardHome(
                 var dy = 0f
                 detectVerticalDragGestures(
                     onDragStart = { dy = 0f },
-                    onDragEnd = { if (dy > 120f) onSearch() },
+                    onDragEnd = { if (dy > 120f && !editNow) onSearch() },
                 ) { _, d -> dy += d }
             },
     ) {
         Column(
-            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars)
-                .padding(horizontal = 18.dp, vertical = 8.dp)
+            Modifier.fillMaxSize()
+                // mode edit: layar sedikit mengecil seperti iOS, memberi ruang bagi bilah edit
+                .graphicsLayer {
+                    val sc = 1f - 0.07f * editT
+                    scaleX = sc; scaleY = sc
+                    translationY = 14.dp.toPx() * editT
+                }
+                .windowInsetsPadding(WindowInsets.systemBars)
+                .padding(vertical = 8.dp)
         ) {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val dotsH = 24.dp
                 val pageH = maxHeight - dotsH
-                // tinggi tiap baris dibagi rata -> ikon selalu rapi & tidak menumpuk
+                val areaW = maxWidth - 36.dp
                 val cellH = pageH / cfg.rows
-                val clockH = clockCardHeight(cfg) + 8.dp
-                val rows0 = ((pageH - clockH) / cellH).toInt().coerceIn(1, cfg.rows)
-                val p0 = cfg.cols * rows0
-                val ps = cfg.cols * cfg.rows
-                val appPages = remember(rest, p0, ps) { listOf(rest.take(p0)) + rest.drop(p0).chunked(ps) }
-                val pageCount = appPages.size + 1
-                val pager = rememberPagerState(initialPage = 1) { pageCount }
+                val headerH = if (cfg.showClock) clockCardHeight(cfg) + 8.dp else 0.dp
+                val rows0 = ((pageH - headerH) / cellH).toInt().coerceIn(1, cfg.rows)
+                val wItems = ctl.items
+                val pages = remember(rest, wItems, cfg.cols, cfg.rows, rows0, areaW, cellH, headerH) {
+                    layoutPages(rest, cfg.cols, cfg.rows, rows0, areaW.value / cfg.cols, cellH.value, headerH.value, wItems)
+                }
+                val pageCount = pages.size
+                val pager = rememberPagerState(initialPage = 0) { pageCount }
+                LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect { pageNow(it) } }
 
                 // seret ke tepi layar = pindah halaman
                 LaunchedEffect(edge) {
                     if (edge != 0) {
                         while (true) {
                             delay(650)
-                            val t = (pager.currentPage + edge).coerceIn(1, pageCount - 1)
+                            val t = (pager.currentPage + edge).coerceIn(0, pageCount - 1)
                             if (t != pager.currentPage) pager.animateScrollToPage(t)
                         }
                     }
                 }
 
+                // pager selebar layar (tanpa padding) agar halaman tidak terpotong saat digeser
                 HorizontalPager(
-                    state = pager, userScrollEnabled = !editWidgets,
+                    state = pager,
                     modifier = Modifier.fillMaxSize().padding(bottom = dotsH),
                     verticalAlignment = Alignment.Top,
                 ) { i ->
-                    if (i == 0) {
-                        WidgetPage(ctl, editWidgets, setEdit, onAddWidget, onStyleWidget)
-                    } else {
-                        Column(Modifier.fillMaxSize()) {
-                            if (i == 1) {
-                                ClockCard(cfg, clockBg, onSettings)
-                                Spacer(Modifier.height(8.dp))
+                    Box(
+                        Modifier.fillMaxSize()
+                            .graphicsLayer {
+                                val a = abs((pager.currentPage - i) + pager.currentPageOffsetFraction).coerceAtMost(1f)
+                                alpha = 1f - 0.4f * a
+                                val sc = 1f - 0.05f * a
+                                scaleX = sc; scaleY = sc
                             }
-                            IconGrid(
-                                list = appPages.getOrElse(i - 1) { emptyList() }, cfg = cfg, cellH = cellH,
-                                onLaunch = onLaunch, bounds = bounds, dragKey = dragApp?.key,
-                                onHold = { a, pos -> startDrag(a, false, pos) },
-                            )
+                            .onEmptyLongPress(!edit) { setEdit(true) }
+                    ) {
+                        Box(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+                            Column(Modifier.fillMaxSize()) {
+                                if (i == 0 && cfg.showClock) {
+                                    ClockCard(cfg, clockBg, edit, onSettings, onRemoveClock)
+                                    Spacer(Modifier.height(8.dp))
+                                }
+                                IconGrid(
+                                    list = pages.getOrElse(i) { emptyList() }, cfg = cfg, cellH = cellH,
+                                    onLaunch = launchGuard, onBadge = onMenu, bounds = bounds, dragKey = dragApp?.key,
+                                    onHold = { a, pos -> startDrag(a, false, pos) },
+                                )
+                            }
+                            ctl.items.filter { it.page == i }.forEach { wi ->
+                                key(wi.uid) { WidgetFrame(wi, areaW.value, pageH.value, edit, ctl, onStyleWidget) }
+                            }
                         }
                     }
                 }
@@ -458,8 +692,8 @@ fun StandardHome(
             }
             if (cfg.showDock) {
                 DockBar(
-                    dock, cfg, onLaunch, onMenu, bounds, { dockRect = it },
-                    { a, pos -> startDrag(a, true, pos) }, dragApp?.key,
+                    dock, cfg, launchGuard, onMenu, bounds, { dockRect = it },
+                    { a, pos -> startDrag(a, true, pos) }, dragApp?.key, Modifier.padding(horizontal = 18.dp),
                 )
             }
         }
@@ -470,21 +704,23 @@ fun StandardHome(
 @Composable
 fun DragGhost(app: AppInfo, size: Dp, pos: () -> Offset) {
     val ctx = LocalContext.current.applicationContext
-    val bmp by produceState(IconCache.peek(app.key), app.key) { value = IconCache.get(ctx, app) }
+    val bmp by produceState<ImageBitmap?>(IconCache.peek(app.key), app.key) {
+        if (!app.isFolder) value = IconCache.get(ctx, app)
+    }
     val half = with(LocalDensity.current) { (size / 2).roundToPx() }
-    bmp?.let {
-        Image(
-            it, null,
-            Modifier.offset { IntOffset(pos().x.roundToInt() - half, pos().y.roundToInt() - half) }
-                .size(size).graphicsLayer { scaleX = 1.18f; scaleY = 1.18f; alpha = 0.92f },
-        )
+    Box(
+        Modifier.offset { IntOffset(pos().x.roundToInt() - half, pos().y.roundToInt() - half) }
+            .size(size).graphicsLayer { scaleX = 1.18f; scaleY = 1.18f; alpha = 0.92f },
+    ) {
+        if (app.isFolder) FolderIcon(app, size)
+        else bmp?.let { Image(it, null, Modifier.fillMaxSize()) }
     }
 }
 
-/** Grid rapi: lebar sel = lebar halaman / kolom, tinggi sel = tinggi halaman / baris, ikon di tengah sel. */
+/** Grid rapi: lebar sel = lebar halaman / kolom, tinggi sel = tinggi halaman / baris. Sel null = kosong (tertutup widget). */
 @Composable
 fun IconGrid(
-    list: List<AppInfo>, cfg: Cfg, cellH: Dp, onLaunch: (AppInfo) -> Unit,
+    list: List<AppInfo?>, cfg: Cfg, cellH: Dp, onLaunch: (AppInfo) -> Unit, onBadge: (AppInfo) -> Unit,
     bounds: MutableMap<String, Rect>, dragKey: String?, onHold: (AppInfo, Offset) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -498,12 +734,14 @@ fun IconGrid(
                 Row(Modifier.fillMaxWidth().height(cellH)) {
                     row.forEach { a ->
                         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                            AppIcon(
-                                app = a, size = icon, label = cfg.showLabel,
-                                onClick = { onLaunch(a) }, onLong = {},
-                                bounds = bounds, hidden = dragKey == a.key,
-                                onDragStart = { pos -> onHold(a, pos) },
-                            )
+                            if (a != null) {
+                                AppIcon(
+                                    app = a, size = icon, label = cfg.showLabel,
+                                    onClick = { onLaunch(a) }, onLong = {},
+                                    bounds = bounds, hidden = dragKey == a.key,
+                                    onDragStart = { pos -> onHold(a, pos) }, badge = { onBadge(a) },
+                                )
+                            }
                         }
                     }
                     repeat(cfg.cols - row.size) { Spacer(Modifier.weight(1f)) }
@@ -517,10 +755,10 @@ fun IconGrid(
 fun DockBar(
     dock: List<AppInfo>, cfg: Cfg, onLaunch: (AppInfo) -> Unit, onLong: (AppInfo) -> Unit,
     bounds: MutableMap<String, Rect>? = null, onRect: ((Rect) -> Unit)? = null,
-    onHold: ((AppInfo, Offset) -> Unit)? = null, dragKey: String? = null,
+    onHold: ((AppInfo, Offset) -> Unit)? = null, dragKey: String? = null, modifier: Modifier = Modifier,
 ) {
     Row(
-        Modifier.fillMaxWidth()
+        modifier.fillMaxWidth()
             .onGloballyPositioned { onRect?.invoke(it.boundsInRoot()) }
             .glass(RoundedCornerShape(34.dp), cfg.dockAlpha)
             .padding(14.dp)
@@ -533,13 +771,14 @@ fun DockBar(
                 onClick = { onLaunch(a) }, onLong = { onLong(a) },
                 bounds = bounds, hidden = dragKey == a.key,
                 onDragStart = onHold?.let { h -> { pos: Offset -> h(a, pos) } },
+                badge = { onLong(a) },
             )
         }
     }
 }
 
 @Composable
-fun ClockCard(cfg: Cfg, bg: ImageBitmap?, onSettings: () -> Unit) {
+fun ClockCard(cfg: Cfg, bg: ImageBitmap?, edit: Boolean, onSettings: () -> Unit, onRemove: () -> Unit) {
     val now by produceState(LocalDateTime.now()) {
         while (true) {
             value = LocalDateTime.now()
@@ -573,7 +812,6 @@ fun ClockCard(cfg: Cfg, bg: ImageBitmap?, onSettings: () -> Unit) {
             Image(bg, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
             Box(Modifier.matchParentSize().background(Color.Black.copy(cfg.clockDim)))
         }
-        // jam dan teks berada DI ATAS banner
         Row(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = vAlign) {
             Column(
                 Modifier.weight(1f).padding(end = if (cfg.clockAlign == "end") 44.dp else 0.dp),
@@ -591,12 +829,21 @@ fun ClockCard(cfg: Cfg, bg: ImageBitmap?, onSettings: () -> Unit) {
                 }
             }
         }
-        Box(
-            Modifier.align(Alignment.TopEnd).padding(12.dp).size(38.dp).clip(CircleShape)
-                .background(Color.Black.copy(.32f)).clickable { onSettings() },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Default.Settings, "Pengaturan", tint = Color.White, modifier = Modifier.size(20.dp))
+        if (edit) {
+            Box(Modifier.matchParentSize().border(1.5.dp, Color.White.copy(.85f), shape))
+            Box(
+                Modifier.align(Alignment.TopStart).padding(8.dp).size(28.dp).clip(CircleShape)
+                    .background(Red).clickable { onRemove() },
+                contentAlignment = Alignment.Center,
+            ) { Text("✕", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+        } else {
+            Box(
+                Modifier.align(Alignment.TopEnd).padding(12.dp).size(38.dp).clip(CircleShape)
+                    .background(Color.Black.copy(.32f)).clickable { onSettings() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Default.Settings, "Pengaturan", tint = Color.White, modifier = Modifier.size(20.dp))
+            }
         }
     }
 }
@@ -679,43 +926,91 @@ fun DrawerLayer(
     }
 }
 
+// ---------------------------------------------------------------- ikon, folder, popup
+
+@Composable
+fun FolderIcon(app: AppInfo, size: Dp) {
+    val ctx = LocalContext.current.applicationContext
+    val list = LocalFolderApps.current[app.cls].orEmpty().take(9)
+    val minis by produceState(emptyList<ImageBitmap>(), list.map { it.key }) {
+        value = list.map { IconCache.get(ctx, it) }
+    }
+    val mini = size * 0.25f
+    Box(
+        Modifier.size(size).clip(SquircleShape)
+            .background(Color(0xFF3A3A3F).copy(.55f))
+            .background(Brush.verticalGradient(listOf(Color.White.copy(.26f), Color.White.copy(.05f))))
+            .border(0.8.dp, Brush.verticalGradient(listOf(Color.White.copy(.5f), Color.White.copy(.08f))), SquircleShape)
+            .padding(size * 0.1f),
+    ) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+            for (r in 0 until 3) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    for (c in 0 until 3) {
+                        Box(Modifier.size(mini)) {
+                            minis.getOrNull(r * 3 + c)?.let { Image(it, null, Modifier.fillMaxSize()) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun AppIcon(
     app: AppInfo, size: Dp, label: Boolean, onClick: () -> Unit, onLong: () -> Unit,
     modifier: Modifier = Modifier, bounds: MutableMap<String, Rect>? = null, hidden: Boolean = false,
-    onDragStart: ((Offset) -> Unit)? = null,
+    onDragStart: ((Offset) -> Unit)? = null, badge: (() -> Unit)? = null,
 ) {
     val ctx = LocalContext.current.applicationContext
+    val folder = app.isFolder
     // langsung ambil dari cache (tanpa kedip); bila belum ada baru dipanggang di thread latar
-    val bmp by produceState(IconCache.peek(app.key), app.key) {
-        if (value == null) value = IconCache.get(ctx, app)
+    val bmp by produceState<ImageBitmap?>(if (folder) null else IconCache.peek(app.key), app.key) {
+        if (!folder && value == null) value = IconCache.get(ctx, app)
     }
+    val edit = LocalEditMode.current
+    val jig = LocalJiggle.current
+    val lbl = LocalLabel.current
+    val ph = remember(app.key) { if (app.key.hashCode() and 1 == 0) 1f else -1.2f }
     var pressed by remember { mutableStateOf(false) }
-    val s = animateFloatAsState(if (pressed) 0.88f else 1f, tween(110), label = "press")
+    val s = animateFloatAsState(
+        if (pressed) 0.88f else 1f, spring(dampingRatio = 0.6f, stiffness = 600f), label = "press",
+    )
     val tap by rememberUpdatedState(onClick)
     val hold by rememberUpdatedState(onLong)
     val drag by rememberUpdatedState(onDragStart)
+    val rectRef = remember { arrayOfNulls<Rect>(1) }
     if (bounds != null) {
         DisposableEffect(app.key) { onDispose { bounds.remove(app.key) } }
     }
-    val shape = RoundedCornerShape(size * 0.225f)
     Column(
         modifier
-            .onGloballyPositioned { bounds?.put(app.key, it.boundsInRoot()) }
+            .onGloballyPositioned { rectRef[0] = it.boundsInRoot(); bounds?.put(app.key, it.boundsInRoot()) }
             .graphicsLayer {
                 scaleX = s.value; scaleY = s.value
                 alpha = if (hidden) 0f else 1f
+                if (edit) rotationZ = jig.value * 1.8f * ph
             }
             .pointerInput(app.key) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    // dikonsumsi agar long-press area kosong (mode edit) tidak ikut terpicu oleh ikon
+                    down.consume()
                     pressed = true
                     try {
                         val limit = viewConfiguration.longPressTimeoutMillis
                         val up = withTimeoutOrNull(limit) { waitForUpOrCancellation() }
                         val elapsed = SystemClock.uptimeMillis() - down.uptimeMillis
                         if (up != null) {
-                            if ((up.position - down.position).getDistance() < viewConfiguration.touchSlop * 2) tap()
+                            if ((up.position - down.position).getDistance() < viewConfiguration.touchSlop * 2) {
+                                rectRef[0]?.let {
+                                    LaunchOrigin.rect = android.graphics.Rect(
+                                        it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt(),
+                                    )
+                                }
+                                tap()
+                            }
                         } else if (elapsed >= limit - 30) {
                             pressed = false
                             val d = drag
@@ -733,17 +1028,30 @@ fun AppIcon(
             },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val b = bmp
-        if (b != null) {
-            // bitmap sudah squircle + anti-alias -> tidak perlu clip per ikon (lebih ringan saat scroll)
-            Image(b, null, Modifier.size(size), filterQuality = FilterQuality.Medium)
-        } else {
-            Box(Modifier.size(size).clip(shape).background(Color.White.copy(.10f)))
+        Box(Modifier.size(size)) {
+            val b = bmp
+            if (folder) {
+                FolderIcon(app, size)
+            } else if (b != null) {
+                // bitmap sudah squircle + anti-alias -> tidak perlu clip per ikon (lebih ringan saat scroll)
+                Image(b, null, Modifier.fillMaxSize(), filterQuality = FilterQuality.Medium)
+            } else {
+                Box(Modifier.fillMaxSize().clip(SquircleShape).background(Color.White.copy(.10f)))
+            }
+            if (edit && badge != null) {
+                Box(
+                    Modifier.align(Alignment.TopStart).offset((-5).dp, (-5).dp).size(22.dp).clip(CircleShape)
+                        .background(Color(0xFF6E6E73)).border(1.dp, Color.White.copy(.6f), CircleShape)
+                        .clickable { badge() },
+                    contentAlignment = Alignment.Center,
+                ) { Text("−", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+            }
         }
         if (label) {
             Spacer(Modifier.height(6.dp))
             Text(
-                app.label, color = Color.White, fontSize = 11.sp, maxLines = 1,
+                app.label, color = lbl.color, fontSize = lbl.size.sp, maxLines = 1,
+                fontWeight = if (lbl.bold) FontWeight.SemiBold else FontWeight.Medium,
                 overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                 style = TextStyle(shadow = Shadow(Color.Black.copy(.6f), Offset(0f, 1f), 4f)),
                 modifier = Modifier.padding(horizontal = 2.dp),
@@ -752,29 +1060,30 @@ fun AppIcon(
     }
 }
 
+class MenuAction(val text: String, val color: Color = Color.White, val run: () -> Unit)
+
+private fun Modifier.noRipple(onClick: () -> Unit): Modifier = composed {
+    clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClick() }
+}
+
 @Composable
-fun AppMenu(app: AppInfo, pinned: Boolean, onDismiss: () -> Unit, onPin: () -> Unit) {
-    val ctx = LocalContext.current
-    fun go(i: android.content.Intent) {
-        runCatching { ctx.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-    }
+fun AppMenu(app: AppInfo, actions: List<MenuAction>, onDismiss: () -> Unit) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
-    val t = animateFloatAsState(if (shown) 1f else 0f, tween(220), label = "menuIn")
+    val t = animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = 0.75f, stiffness = 420f), label = "menuIn")
     Box(
-        Modifier.fillMaxSize().graphicsLayer { alpha = t.value }.liquidScrim()
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDismiss() },
+        Modifier.fillMaxSize().graphicsLayer { alpha = t.value.coerceIn(0f, 1f) }.liquidScrim().noRipple { onDismiss() },
         contentAlignment = Alignment.Center,
     ) {
         Column(
             Modifier.width(270.dp)
                 .graphicsLayer {
-                    scaleX = 0.92f + 0.08f * t.value
-                    scaleY = 0.92f + 0.08f * t.value
+                    scaleX = 0.88f + 0.12f * t.value
+                    scaleY = 0.88f + 0.12f * t.value
                 }
                 .shadow(28.dp, RoundedCornerShape(28.dp), clip = false, ambientColor = Color.Black, spotColor = Color.Black)
                 .popupGlass(RoundedCornerShape(28.dp), 0.92f)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                .noRipple {}
                 .padding(vertical = 10.dp)
         ) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -785,21 +1094,194 @@ fun AppMenu(app: AppInfo, pinned: Boolean, onDismiss: () -> Unit, onPin: () -> U
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            MenuItem("Info aplikasi") {
-                go(android.content.Intent(
-                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    android.net.Uri.parse("package:${app.pkg}"),
-                ))
-                onDismiss()
+            actions.forEach { a -> MenuItem(a.text, a.color) { a.run(); onDismiss() } }
+        }
+    }
+}
+
+@Composable
+private fun BarPill(label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.height(34.dp).glass(RoundedCornerShape(17.dp), 0.2f).clickable { onClick() }.padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
+}
+
+/** Bilah mode edit: ＋ (widget / folder), Pengaturan, Selesai. */
+@Composable
+fun EditBar(onAdd: () -> Unit, onSettings: () -> Unit, onDone: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BarPill("＋", onAdd)
+        Spacer(Modifier.width(8.dp))
+        BarPill("Pengaturan", onSettings)
+        Spacer(Modifier.weight(1f))
+        BarPill("Selesai", onDone)
+    }
+}
+
+@Composable
+fun AddMenu(onWidget: () -> Unit, onFolder: () -> Unit, onClose: () -> Unit) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val t = animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = 0.75f, stiffness = 450f), label = "addIn")
+    Box(Modifier.fillMaxSize().noRipple { onClose() }) {
+        Column(
+            Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = 14.dp, top = 54.dp).width(220.dp)
+                .graphicsLayer {
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    scaleX = 0.8f + 0.2f * t.value; scaleY = 0.8f + 0.2f * t.value
+                    alpha = t.value.coerceIn(0f, 1f)
+                }
+                .shadow(24.dp, RoundedCornerShape(22.dp), clip = false, ambientColor = Color.Black, spotColor = Color.Black)
+                .popupGlass(RoundedCornerShape(22.dp), 0.92f)
+                .noRipple {}
+                .padding(vertical = 6.dp)
+        ) {
+            MenuItem("Tambah widget", onClick = onWidget)
+            MenuItem("Folder baru", onClick = onFolder)
+        }
+    }
+}
+
+@Composable
+fun FolderView(
+    folder: Folder, apps: List<AppInfo>, onRename: (String) -> Unit,
+    onLaunch: (AppInfo) -> Unit, onLong: (AppInfo) -> Unit, onClose: () -> Unit,
+) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val t by animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = 0.78f, stiffness = 380f), label = "folderIn")
+    var name by remember(folder.id) { mutableStateOf(folder.name) }
+    Box(
+        Modifier.fillMaxSize().graphicsLayer { alpha = t.coerceIn(0f, 1f) }.liquidScrim().noRipple { onClose() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.padding(horizontal = 22.dp).fillMaxWidth()
+                .graphicsLayer { scaleX = 0.7f + 0.3f * t; scaleY = 0.7f + 0.3f * t }
+                .popupGlass(RoundedCornerShape(36.dp), 0.9f)
+                .noRipple {}
+                .padding(18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            BasicTextField(
+                value = name, onValueChange = { name = it; onRename(it) }, singleLine = true,
+                textStyle = TextStyle(
+                    color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                ),
+                cursorBrush = SolidColor(Color.White),
+                modifier = Modifier.fillMaxWidth(),
+                decorationBox = { inner ->
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        if (name.isEmpty()) Text("Nama folder", color = Color.White.copy(.4f), fontSize = 22.sp)
+                        inner()
+                    }
+                },
+            )
+            Spacer(Modifier.height(14.dp))
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                apps.chunked(3).forEach { row ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                        row.forEach { a ->
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                AppIcon(a, 56.dp, true, { onLaunch(a) }, { onLong(a) })
+                            }
+                        }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+                if (apps.isEmpty()) {
+                    Text("Folder kosong", color = Color.White.copy(.6f), fontSize = 14.sp, modifier = Modifier.padding(20.dp))
+                }
             }
-            MenuItem(if (pinned) "Lepas dari dock" else "Sematkan di dock") { onPin(); onDismiss() }
-            MenuItem("Copot pemasangan", Color(0xFFFF6B6B)) {
-                go(android.content.Intent(
-                    android.content.Intent.ACTION_DELETE,
-                    android.net.Uri.parse("package:${app.pkg}"),
-                ))
-                onDismiss()
+        }
+    }
+}
+
+@Composable
+fun FolderEditor(candidates: List<AppInfo>, onCreate: (String, List<String>) -> Unit, onClose: () -> Unit) {
+    var name by remember { mutableStateOf("Folder") }
+    var sel by remember { mutableStateOf(listOf<String>()) }
+    Box(
+        Modifier.fillMaxSize().liquidScrim(0.1f).noRipple { onClose() }
+            .windowInsetsPadding(WindowInsets.systemBars).imePadding(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.padding(horizontal = 20.dp).fillMaxWidth().popupGlass(RoundedCornerShape(28.dp), 0.94f)
+                .noRipple {}.padding(16.dp)
+        ) {
+            Text("Folder baru", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(10.dp))
+            Box(
+                Modifier.fillMaxWidth().height(42.dp).glass(RoundedCornerShape(21.dp), 0.16f).padding(horizontal = 16.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                BasicTextField(
+                    value = name, onValueChange = { name = it }, singleLine = true,
+                    textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
+                    cursorBrush = SolidColor(Color.White), modifier = Modifier.fillMaxWidth(),
+                )
             }
+            Spacer(Modifier.height(8.dp))
+            Text("Pilih aplikasi (${sel.size})", color = Color.White.copy(.6f), fontSize = 12.sp)
+            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                candidates.forEach { a ->
+                    val on = a.key in sel
+                    val toggle = { sel = if (on) sel - a.key else sel + a.key }
+                    Row(
+                        Modifier.fillMaxWidth().noRipple { toggle() }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AppIcon(a, 38.dp, false, { toggle() }, {})
+                        Spacer(Modifier.width(12.dp))
+                        Text(a.label, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                        Box(
+                            Modifier.size(22.dp).clip(CircleShape)
+                                .background(if (on) Color(0xFF0A84FF) else Color.Transparent)
+                                .border(1.5.dp, if (on) Color(0xFF0A84FF) else Color.White.copy(.5f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) { if (on) Text("✓", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp)).background(Color.White.copy(.14f))
+                        .clickable { onClose() },
+                    contentAlignment = Alignment.Center,
+                ) { Text("Batal", color = Color.White, fontSize = 15.sp) }
+                Box(
+                    Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp))
+                        .background(if (sel.isEmpty()) Color.White.copy(.3f) else Color.White.copy(.92f))
+                        .clickable(enabled = sel.isNotEmpty()) { onCreate(name, sel) },
+                    contentAlignment = Alignment.Center,
+                ) { Text("Buat", color = Color.Black, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
+            }
+        }
+    }
+}
+
+@Composable
+fun FolderChooser(
+    app: AppInfo, folders: List<Folder>, onPick: (Folder) -> Unit, onNew: () -> Unit, onClose: () -> Unit,
+) {
+    Box(Modifier.fillMaxSize().liquidScrim(0.1f).noRipple { onClose() }, contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.width(280.dp).popupGlass(RoundedCornerShape(28.dp), 0.94f).noRipple {}.padding(vertical = 10.dp)
+        ) {
+            Text(
+                "Masukkan ${app.label} ke…", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(16.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                folders.forEach { f -> MenuItem(f.name) { onPick(f) } }
+            }
+            MenuItem("＋ Folder baru", Color(0xFF0A84FF), onNew)
         }
     }
 }

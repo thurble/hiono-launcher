@@ -78,6 +78,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -118,6 +119,7 @@ data class WidgetItem(
     val text: String = "",
     val color: Long = 0xFFFFFFFFL,
     val bgAlpha: Float = 0.45f,
+    val page: Int = 0,
 )
 
 fun encodeWidgets(l: List<WidgetItem>): String {
@@ -129,6 +131,7 @@ fun encodeWidgets(l: List<WidgetItem>): String {
                 .put("x", it.x.toDouble()).put("y", it.y.toDouble())
                 .put("w", it.w.toDouble()).put("h", it.h.toDouble())
                 .put("text", it.text).put("color", it.color).put("bg", it.bgAlpha.toDouble())
+                .put("page", it.page)
         )
     }
     return arr.toString()
@@ -143,7 +146,7 @@ fun decodeWidgets(s: String): List<WidgetItem> {
             x = o.optDouble("x", 0.0).toFloat(), y = o.optDouble("y", 0.0).toFloat(),
             w = o.optDouble("w", 160.0).toFloat(), h = o.optDouble("h", 120.0).toFloat(),
             text = o.optString("text", ""), color = o.optLong("color", 0xFFFFFFFFL),
-            bgAlpha = o.optDouble("bg", 0.45).toFloat(),
+            bgAlpha = o.optDouble("bg", 0.45).toFloat(), page = o.optInt("page", 0),
         )
     }
 }
@@ -157,6 +160,8 @@ class WidgetController(private val activity: Activity, private val prefs: Prefs)
         private set
 
     private var pendingId = -1
+    private var pendingPage = 0
+    private var pendingTopY = 0f
     private var pendingInfo: AppWidgetProviderInfo? = null
 
     init {
@@ -187,7 +192,9 @@ class WidgetController(private val activity: Activity, private val prefs: Prefs)
         prefs.setWidgets(l)
     }
 
-    private fun nextY(): Float = (items.maxOfOrNull { it.y + it.h } ?: -12f) + 12f
+    /** Posisi awal widget baru: di bawah widget terakhir pada halaman itu (atau di bawah jam/banner). */
+    private fun nextY(page: Int, topY: Float): Float =
+        maxOf(topY, items.filter { it.page == page }.maxOfOrNull { it.y + it.h + 12f } ?: 0f)
 
     fun update(i: WidgetItem) = save(items.map { if (it.uid == i.uid) i else it })
 
@@ -203,7 +210,7 @@ class WidgetController(private val activity: Activity, private val prefs: Prefs)
         save(items.filter { it.uid != i.uid })
     }
 
-    fun addCustom(kind: String) {
+    fun addCustom(kind: String, page: Int, topY: Float) {
         val (w, h) = when (kind) {
             "clock" -> 220f to 120f
             "analog" -> 170f to 170f
@@ -214,7 +221,7 @@ class WidgetController(private val activity: Activity, private val prefs: Prefs)
             "photo" -> 200f to 200f
             else -> 230f to 150f
         }
-        save(items + WidgetItem(UUID.randomUUID().toString(), kind, -1, 0f, nextY(), w, h))
+        save(items + WidgetItem(UUID.randomUUID().toString(), kind, -1, 0f, nextY(page, topY), w, h, page = page))
     }
 
     private fun setPending(id: Int, info: AppWidgetProviderInfo?) {
@@ -225,8 +232,10 @@ class WidgetController(private val activity: Activity, private val prefs: Prefs)
     }
 
     /** Alur resmi: alokasi id -> bind (minta izin bila perlu) -> konfigurasi (bila ada) -> tempatkan. */
-    fun startAddSystem(info: AppWidgetProviderInfo) {
+    fun startAddSystem(info: AppWidgetProviderInfo, page: Int, topY: Float) {
         cancelPending()
+        pendingPage = page
+        pendingTopY = topY
         val id = runCatching { host.allocateAppWidgetId() }.getOrDefault(-1)
         if (id < 0) {
             toast("Widget ini tidak bisa ditambahkan")
@@ -283,7 +292,7 @@ class WidgetController(private val activity: Activity, private val prefs: Prefs)
         val w = (info.minWidth / d).coerceIn(120f, 360f)
         val h = (info.minHeight / d).coerceIn(90f, 420f)
         setPending(-1, null)
-        save(items + WidgetItem(UUID.randomUUID().toString(), "sys", id, 0f, nextY(), w, h))
+        save(items + WidgetItem(UUID.randomUUID().toString(), "sys", id, 0f, nextY(pendingPage, pendingTopY), w, h, page = pendingPage))
     }
 
     private fun cancelPending() {
@@ -320,53 +329,6 @@ private val FMT_NUM = DateTimeFormatter.ofPattern("d")
 private val FMT_MONTH = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
 private val FMT_24 = DateTimeFormatter.ofPattern("HH:mm")
 
-// ---------------------------------------------------------------- halaman widget
-
-@Composable
-fun WidgetPage(
-    ctl: WidgetController, edit: Boolean, setEdit: (Boolean) -> Unit,
-    onAdd: () -> Unit, onStyle: (WidgetItem) -> Unit, modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onLongPress = { setEdit(true) }) },
-    ) {
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text2("Widget", Modifier.weight(1f), 24, FontWeight.SemiBold)
-            Pill("＋ Tambah", onAdd)
-            Spacer(Modifier.width(8.dp))
-            Pill(if (edit) "Selesai" else "Edit") { setEdit(!edit) }
-        }
-        BoxWithConstraints(Modifier.fillMaxSize().padding(top = 52.dp)) {
-            val aw = maxWidth.value
-            val ah = maxHeight.value
-            // Halaman bisa digulir ke bawah, jadi widget ke-3, ke-4, dst. tetap terjangkau.
-            val scroll = rememberScrollState()
-            var prevCount by remember { mutableIntStateOf(ctl.items.size) }
-            LaunchedEffect(ctl.items.size) {
-                if (ctl.items.size > prevCount) {
-                    delay(220)
-                    scroll.animateScrollTo(scroll.maxValue)
-                }
-                prevCount = ctl.items.size
-            }
-            val contentH = maxOf(ah, (ctl.items.maxOfOrNull { it.y + it.h } ?: 0f) + 96f)
-            Box(Modifier.fillMaxSize().verticalScroll(scroll)) {
-                Box(Modifier.fillMaxWidth().height(contentH.dp)) {
-                    ctl.items.forEach { wi -> key(wi.uid) { WidgetFrame(wi, aw, ah, edit, ctl, onStyle) } }
-                }
-            }
-            if (ctl.items.isEmpty()) {
-                Text2(
-                    "Belum ada widget.\nKetuk ＋ Tambah untuk memasang widget Hiono (jam, tugas, foto, dll.) atau widget bawaan HP. " +
-                        "Tahan layar lalu geser untuk memindah, ubah ukuran, atau hapus.",
-                    Modifier.align(Alignment.Center).padding(horizontal = 28.dp), 14, FontWeight.Normal,
-                    Color.White.copy(.7f), TextAlign.Center,
-                )
-            }
-        }
-    }
-}
-
 @Composable
 private fun Text2(
     s: String, modifier: Modifier = Modifier, size: Int = 15, weight: FontWeight = FontWeight.Normal,
@@ -386,7 +348,7 @@ private fun Pill(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun WidgetFrame(
+fun WidgetFrame(
     item: WidgetItem, areaW: Float, areaH: Float, edit: Boolean,
     ctl: WidgetController, onStyle: (WidgetItem) -> Unit,
 ) {
@@ -397,10 +359,21 @@ private fun WidgetFrame(
     val w = live.w.coerceIn(90f, maxOf(areaW, 90f))
     val h = live.h.coerceIn(64f, 900f)
     val x = live.x.coerceIn(0f, maxOf(areaW - w, 0f))
-    val y = live.y.coerceIn(0f, 4000f)
+    val y = live.y.coerceIn(0f, maxOf(areaH - h, 0f))
+    // animasi muncul (pegas) saat widget baru ditambahkan
+    val appear = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) {
+        appear.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 320f))
+    }
 
     Box(
         Modifier.offset { IntOffset((x * dens).roundToInt(), (y * dens).roundToInt()) }.size(w.dp, h.dp)
+            .graphicsLayer {
+                val a = appear.value
+                scaleX = 0.8f + 0.2f * a
+                scaleY = 0.8f + 0.2f * a
+                alpha = a.coerceIn(0f, 1f)
+            }
     ) {
         WidgetContent(live.copy(w = w, h = h), ctl)
         if (edit) {
@@ -416,7 +389,7 @@ private fun WidgetFrame(
                             change.consume()
                             live = live.copy(
                                 x = (live.x + drag.x / dens).coerceIn(0f, maxOf(areaW - live.w, 0f)),
-                                y = (live.y + drag.y / dens).coerceAtLeast(0f),
+                                y = (live.y + drag.y / dens).coerceIn(0f, maxOf(areaH - live.h, 0f)),
                             )
                         }
                     }
@@ -464,7 +437,7 @@ private fun WidgetFrame(
                             change.consume()
                             live = live.copy(
                                 w = (live.w + drag.x / dens).coerceIn(90f, maxOf(areaW - live.x, 90f)),
-                                h = (live.h + drag.y / dens).coerceIn(64f, 900f),
+                                h = (live.h + drag.y / dens).coerceIn(64f, maxOf(areaH - live.y, 64f)),
                             )
                         }
                     },
@@ -873,7 +846,9 @@ private val CUSTOM_KINDS = listOf(
 )
 
 @Composable
-fun WidgetPicker(ctl: WidgetController, onClose: () -> Unit) {
+fun WidgetPicker(
+    ctl: WidgetController, page: Int, topY: Float, clockOption: Boolean, onAddClock: () -> Unit, onClose: () -> Unit,
+) {
     val ctx = LocalContext.current
     val rows by produceState(emptyList<ProviderRow>()) {
         value = withContext(Dispatchers.Default) {
@@ -924,10 +899,13 @@ fun WidgetPicker(ctl: WidgetController, onClose: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(bottom = 28.dp),
             ) {
+                if (clockOption && (t.isEmpty() || "jam banner".contains(t, true))) {
+                    item { PickRow("Jam & banner", "Kartu jam bawaan layar utama", null) { onAddClock(); onClose() } }
+                }
                 if (customShown.isNotEmpty()) {
                     item { Text2("WIDGET HIONO", Modifier.padding(start = 8.dp), 12, color = Color.White.copy(.6f)) }
                     items(customShown) { (kind, title, desc) ->
-                        PickRow(title, desc, null) { ctl.addCustom(kind); onClose() }
+                        PickRow(title, desc, null) { ctl.addCustom(kind, page, topY); onClose() }
                     }
                 }
                 item {
@@ -937,7 +915,7 @@ fun WidgetPicker(ctl: WidgetController, onClose: () -> Unit) {
                     )
                 }
                 items(rowsShown) { r ->
-                    ProviderRowUi(r) { ctl.startAddSystem(r.info); onClose() }
+                    ProviderRowUi(r) { ctl.startAddSystem(r.info, page, topY); onClose() }
                 }
             }
         }

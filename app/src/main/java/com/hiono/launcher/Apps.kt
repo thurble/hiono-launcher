@@ -6,6 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.Drawable
+import org.json.JSONArray
+import org.json.JSONObject
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.LinearGradient
@@ -34,7 +38,35 @@ import java.io.File
 data class AppInfo(val label: String, val pkg: String, val cls: String) {
     val key get() = "$pkg/$cls"
     val component get() = ComponentName(pkg, cls)
+    val isFolder get() = pkg == FOLDER_PKG
 }
+
+const val FOLDER_PKG = "hiono.folder"
+
+data class Folder(val id: String, val name: String, val keys: List<String>) {
+    fun asApp() = AppInfo(name, FOLDER_PKG, id)
+}
+
+/** Titik asal animasi buka aplikasi (ikon yang diketuk). */
+object LaunchOrigin {
+    var rect: android.graphics.Rect? = null
+    fun take(): android.graphics.Rect? = rect.also { rect = null }
+}
+
+tailrec fun Context.findActivity(): android.app.Activity? = when (this) {
+    is android.app.Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+fun fontFile(ctx: Context) = File(ctx.filesDir, "custom_font.ttf")
+
+/** Salin berkas font (.ttf/.otf) pilihan pengguna; false bila bukan font yang valid. */
+fun saveFont(ctx: Context, uri: Uri): Boolean = runCatching {
+    ctx.contentResolver.openInputStream(uri)!!.use { i -> fontFile(ctx).outputStream().use { o -> i.copyTo(o) } }
+    val tf = android.graphics.Typeface.createFromFile(fontFile(ctx))
+    if (tf == null || tf == android.graphics.Typeface.DEFAULT) { fontFile(ctx).delete(); false } else true
+}.getOrDefault(false)
 
 data class Cfg(
     val mode: String = "standard",
@@ -59,6 +91,12 @@ data class Cfg(
     val clockHeight: Int = 150,
     val clockDim: Float = 0.22f,
     val clockVAlign: String = "center",
+    // jam bisa dihapus + gaya teks
+    val showClock: Boolean = true,
+    val font: String = "ios",
+    val labelSize: Int = 11,
+    val labelColor: Long = 0xFFFFFFFFL,
+    val labelBold: Boolean = false,
 )
 
 /** Tinggi kartu jam/banner (dp). Tidak pernah lebih kecil dari isi teksnya. */
@@ -74,11 +112,20 @@ fun loadApps(ctx: Context): List<AppInfo> {
         .sortedBy { it.label.lowercase() }
 }
 
-fun launchApp(ctx: Context, app: AppInfo) {
+/** Buka aplikasi dengan animasi zoom dari ikon (ala iOS). */
+fun launchApp(ctx: Context, app: AppInfo, from: android.graphics.Rect? = null) {
     val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         .setComponent(app.component)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-    runCatching { ctx.startActivity(i) }
+    val opts = runCatching {
+        val act = ctx.findActivity()
+        if (from != null && act != null && from.width() > 0) {
+            android.app.ActivityOptions.makeScaleUpAnimation(
+                act.window.decorView, from.left, from.top, from.width(), from.height(),
+            ).toBundle()
+        } else null
+    }.getOrNull()
+    runCatching { ctx.startActivity(i, opts) }
 }
 
 fun defaultDock(ctx: Context, apps: List<AppInfo>): List<String> {
@@ -179,6 +226,26 @@ class Prefs(ctx: Context) {
     fun setPendingWidget(id: Int, comp: String) { sp.edit().putInt("pendingWidgetId", id).putString("pendingWidgetComp", comp).apply() }
     fun clearPendingWidget() { sp.edit().remove("pendingWidgetId").remove("pendingWidgetComp").apply() }
 
+    fun hidden(): Set<String> = (sp.getString("hidden", "") ?: "").split("\n").filter { it.isNotBlank() }.toSet()
+    fun setHidden(s: Set<String>) { sp.edit().putString("hidden", s.joinToString("\n")).apply() }
+
+    fun folders(): List<Folder> = runCatching {
+        val arr = JSONArray(sp.getString("folders", "[]") ?: "[]")
+        (0 until arr.length()).map { n ->
+            val o = arr.getJSONObject(n)
+            val k = o.getJSONArray("keys")
+            Folder(o.getString("id"), o.optString("name", "Folder"), (0 until k.length()).map { k.getString(it) })
+        }
+    }.getOrDefault(emptyList())
+
+    fun setFolders(l: List<Folder>) {
+        val arr = JSONArray()
+        l.forEach { f ->
+            arr.put(JSONObject().put("id", f.id).put("name", f.name).put("keys", JSONArray(f.keys)))
+        }
+        sp.edit().putString("folders", arr.toString()).apply()
+    }
+
     fun cfg(): Cfg {
         val d = Cfg()
         return Cfg(
@@ -203,6 +270,11 @@ class Prefs(ctx: Context) {
             clockHeight = sp.getInt("clockHeight", d.clockHeight),
             clockDim = sp.getFloat("clockDim", d.clockDim),
             clockVAlign = sp.getString("clockVAlign", d.clockVAlign) ?: d.clockVAlign,
+            showClock = sp.getBoolean("showClock", d.showClock),
+            font = sp.getString("font", d.font) ?: d.font,
+            labelSize = sp.getInt("labelSize", d.labelSize),
+            labelColor = sp.getLong("labelColor", d.labelColor),
+            labelBold = sp.getBoolean("labelBold", d.labelBold),
         )
     }
 
@@ -219,15 +291,19 @@ class Prefs(ctx: Context) {
             .putBoolean("showDate", c.showDate)
             .putInt("clockHeight", c.clockHeight).putFloat("clockDim", c.clockDim)
             .putString("clockVAlign", c.clockVAlign)
+            .putBoolean("showClock", c.showClock).putString("font", c.font)
+            .putInt("labelSize", c.labelSize).putLong("labelColor", c.labelColor)
+            .putBoolean("labelBold", c.labelBold)
             .apply()
     }
 }
 
 /**
- * Ikon di-"panggang" sekali menjadi bitmap squircle bergaya glass liquid, lalu disimpan di cache.
- * Pemanggangan dilakukan di thread latar (dipanaskan lebih dulu oleh MainActivity), jadi scroll tidak patah-patah.
+ * Ikon di-"panggang" sekali menjadi bitmap squircle iOS (superellipse, sudut kontinu) bergaya liquid glass.
+ * Ikon adaptif digambar penuh (tanpa bingkai), ikon lama diberi alas terang agar tidak tampak kotak/bolong.
  */
 object IconCache {
+    private const val N = 192
     private val cache = LruCache<String, ImageBitmap>(360)
     fun clear() = cache.evictAll()
     fun peek(key: String): ImageBitmap? = cache.get(key)
@@ -236,7 +312,7 @@ object IconCache {
         cache.get(app.key)?.let { return it }
         val pm = ctx.packageManager
         val d = runCatching { pm.getActivityIcon(app.component) }.getOrElse { pm.defaultActivityIcon }
-        return bake(d.toBitmap(192, 192)).asImageBitmap().also { cache.put(app.key, it) }
+        return bake(d).asImageBitmap().also { cache.put(app.key, it) }
     }
 
     suspend fun get(ctx: Context, app: AppInfo): ImageBitmap {
@@ -244,38 +320,87 @@ object IconCache {
         return withContext(Dispatchers.Default) { bakeSync(ctx, app) }
     }
 
-    private fun bake(src: Bitmap): Bitmap {
-        val n = src.width
-        val nf = n.toFloat()
+    private fun squircle(l: Float, t: Float, r: Float, b: Float): Path {
+        val p = Path()
+        val a = (r - l) / 2f
+        val bb = (b - t) / 2f
+        val cx = l + a
+        val cy = t + bb
+        val steps = 120
+        for (k in 0..steps) {
+            val th = 2.0 * Math.PI * k / steps
+            val c = Math.cos(th)
+            val s = Math.sin(th)
+            val x = cx + a * Math.signum(c) * Math.pow(Math.abs(c), 0.4)
+            val y = cy + bb * Math.signum(s) * Math.pow(Math.abs(s), 0.4)
+            if (k == 0) p.moveTo(x.toFloat(), y.toFloat()) else p.lineTo(x.toFloat(), y.toFloat())
+        }
+        p.close()
+        return p
+    }
+
+    private fun render(d: Drawable, n: Int): Bitmap {
         val out = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
-        val r = nf * 0.225f
+        if (d is AdaptiveIconDrawable) {
+            val m = (n * 0.25f).toInt()
+            d.background?.let { it.setBounds(-m, -m, n + m, n + m); it.draw(c) }
+            d.foreground?.let { it.setBounds(-m, -m, n + m, n + m); it.draw(c) }
+        } else {
+            d.setBounds(0, 0, n, n)
+            d.draw(c)
+        }
+        return out
+    }
+
+    private fun cornersOpaque(b: Bitmap): Boolean {
+        val n = b.width
+        val o = n / 16
+        return listOf(
+            b.getPixel(o, o), b.getPixel(n - 1 - o, o), b.getPixel(o, n - 1 - o), b.getPixel(n - 1 - o, n - 1 - o),
+        ).all { android.graphics.Color.alpha(it) > 235 }
+    }
+
+    private fun bake(d: Drawable): Bitmap {
+        val n = N
+        val nf = n.toFloat()
+        val src = render(d, n)
+        val out = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
         val rect = RectF(0f, 0f, nf, nf)
         val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        // dasar kaca + ikon asli
-        c.drawColor(0x2EFFFFFF)
-        c.drawBitmap(src, 0f, 0f, p)
-        // kilau diagonal, kubah atas, cahaya tepi bawah
+        if (d is AdaptiveIconDrawable || cornersOpaque(src)) {
+            c.drawBitmap(src, 0f, 0f, p)
+        } else {
+            // ikon transparan: alas terang + ikon sedikit mengecil
+            p.shader = LinearGradient(0f, 0f, nf, nf, 0xFFFFFFFF.toInt(), 0xFFDDE0EA.toInt(), Shader.TileMode.CLAMP)
+            c.drawRect(rect, p)
+            p.shader = null
+            val k = nf * 0.11f
+            c.drawBitmap(src, null, RectF(k, k, nf - k, nf - k), p)
+        }
+        // lapisan kaca: kilau diagonal, kubah atas, cahaya tepi bawah
         p.shader = LinearGradient(
             0f, 0f, nf, nf,
-            intArrayOf(0x70FFFFFF, 0x18FFFFFF, 0x00FFFFFF), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP,
+            intArrayOf(0x66FFFFFF, 0x14FFFFFF, 0x00FFFFFF), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP,
         )
         c.drawRect(rect, p)
-        p.shader = LinearGradient(0f, 0f, 0f, nf * 0.48f, 0x3AFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+        p.shader = LinearGradient(0f, 0f, 0f, nf * 0.5f, 0x38FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
         c.drawRect(rect, p)
-        p.shader = LinearGradient(0f, nf * 0.58f, 0f, nf, 0x00FFFFFF, 0x30FFFFFF, Shader.TileMode.CLAMP)
+        p.shader = LinearGradient(0f, nf * 0.6f, 0f, nf, 0x00FFFFFF, 0x2CFFFFFF, Shader.TileMode.CLAMP)
         c.drawRect(rect, p)
         p.shader = null
-        // potong jadi squircle dengan tepi ANTI-ALIAS (clipPath biasa bergerigi)
+        // potong jadi squircle dengan tepi halus (anti-alias)
         p.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
-        c.drawRoundRect(rect, r, r, p)
+        p.color = 0xFF000000.toInt()
+        c.drawPath(squircle(0f, 0f, nf, nf), p)
         p.xfermode = null
         // rim tipis terang ala liquid glass
         p.style = Paint.Style.STROKE
-        p.strokeWidth = nf * 0.012f
-        p.shader = LinearGradient(0f, 0f, 0f, nf, 0x88FFFFFF.toInt(), 0x18FFFFFF, Shader.TileMode.CLAMP)
-        val inset = p.strokeWidth / 2f
-        c.drawRoundRect(RectF(inset, inset, nf - inset, nf - inset), r - inset, r - inset, p)
+        p.strokeWidth = nf * 0.014f
+        p.shader = LinearGradient(0f, 0f, 0f, nf, 0xAAFFFFFF.toInt(), 0x22FFFFFF, Shader.TileMode.CLAMP)
+        val ins = p.strokeWidth / 2f
+        c.drawPath(squircle(ins, ins, nf - ins, nf - ins), p)
         return out
     }
 }

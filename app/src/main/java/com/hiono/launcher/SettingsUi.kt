@@ -59,7 +59,9 @@ private val Palette = listOf(
 @Composable
 fun SettingsScreen(
     cfg: Cfg, tick: Int, onCfg: (Cfg) -> Unit, onBgPicked: () -> Unit, onClearBg: () -> Unit,
-    onResetOrder: () -> Unit, onResetDock: () -> Unit, onAddWidget: () -> Unit, onClose: () -> Unit,
+    onResetOrder: () -> Unit, onResetDock: () -> Unit,
+    hidden: List<AppInfo>, onUnhide: (AppInfo) -> Unit, onFontPicked: () -> Unit, onClearFont: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -71,9 +73,18 @@ fun SettingsScreen(
             }
         }
     }
+    val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { saveFont(ctx, uri) }
+                if (ok) onFontPicked()
+            }
+        }
+    }
     var defTick by remember { mutableIntStateOf(0) }
     val roleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { defTick++ }
     val isDef = remember(tick, defTick) { isDefaultLauncher(ctx) }
+    val hasFont = remember(cfg.font, tick, defTick) { fontFile(ctx).exists() }
     val hasBg = remember(cfg.clockStyle, tick, defTick) { clockBgFile(ctx).exists() }
 
     Box(
@@ -108,21 +119,16 @@ fun SettingsScreen(
                         if (ri != null) roleLauncher.launch(ri) else openDefaultLauncherSettings(ctx)
                     }
                 }
-                Section("Mode tampilan") {
-                    ChipsRow("Mode", listOf("Standar" to "standard", "Drawer" to "drawer"), cfg.mode) {
-                        onCfg(cfg.copy(mode = it))
-                    }
-                }
-                Section("Widget") {
-                    ActionRow("Tambah widget", "Widget Hiono atau widget bawaan HP") { onAddWidget() }
+                Section("Layar utama") {
                     Text(
-                        "Geser layar utama ke kanan untuk membuka halaman widget. Tahan layar atau ketuk Edit untuk " +
-                            "memindah, mengubah ukuran, atau menghapus widget.",
+                        "Tahan area kosong di layar utama untuk mode edit: tambah widget atau folder, geser, ubah ukuran, " +
+                            "dan hapus widget (termasuk jam bawaan). Tahan ikon untuk menu: sembunyikan, folder, dock.",
                         color = Color.White.copy(.6f), fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                 }
                 Section("Jam dan banner") {
+                    SwitchRow("Tampilkan jam & banner", cfg.showClock) { onCfg(cfg.copy(showClock = it)) }
                     ChipsRow(
                         "Latar jam",
                         listOf("Kaca" to "glass", "Warna" to "color", "Banner" to "image", "Tanpa" to "none"),
@@ -174,6 +180,23 @@ fun SettingsScreen(
                     }
                     SwitchRow("Tampilkan nama aplikasi", cfg.showLabel) { onCfg(cfg.copy(showLabel = it)) }
                 }
+                Section("Teks") {
+                    ChipsRow(
+                        "Font",
+                        listOf("iOS" to "ios", "Sistem" to "system", "Serif" to "serif", "Mono" to "mono", "Sempit" to "condensed"),
+                        if (cfg.font == "custom") "" else cfg.font,
+                    ) { onCfg(cfg.copy(font = it)) }
+                    ActionRow(
+                        "Font kustom",
+                        if (cfg.font == "custom") "Sedang dipakai. Ketuk untuk mengganti (.ttf / .otf)" else "Pilih berkas font .ttf / .otf (mis. SF Pro)",
+                    ) { fontPicker.launch(arrayOf("*/*")) }
+                    if (hasFont) ActionRow("Hapus font kustom", "Kembali ke font iOS") { onClearFont() }
+                    SliderRow("Ukuran nama aplikasi", cfg.labelSize.toFloat(), 9f..15f, { "${it.roundToInt()}" }) {
+                        onCfg(cfg.copy(labelSize = it.roundToInt()))
+                    }
+                    ColorRow("Warna nama aplikasi", cfg.labelColor) { onCfg(cfg.copy(labelColor = it)) }
+                    SwitchRow("Nama aplikasi tebal", cfg.labelBold) { onCfg(cfg.copy(labelBold = it)) }
+                }
                 Section("Dock") {
                     SwitchRow("Tampilkan dock", cfg.showDock) { onCfg(cfg.copy(showDock = it)) }
                     ChipsRow("Jumlah ikon dock", listOf(3, 4, 5).map { "$it" to it }, cfg.dockMax) {
@@ -190,9 +213,18 @@ fun SettingsScreen(
                     ActionRow("Atur ulang susunan ikon", "Kembali urut abjad") { onResetOrder() }
                     ActionRow("Atur ulang dock", "Kembali ke bawaan") { onResetDock() }
                 }
+                Section("Aplikasi tersembunyi") {
+                    if (hidden.isEmpty()) {
+                        Text(
+                            "Belum ada. Tahan ikon lalu pilih Sembunyikan aplikasi.", color = Color.White.copy(.6f),
+                            fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                    hidden.forEach { a -> ActionRow(a.label, "Ketuk untuk menampilkan lagi") { onUnhide(a) } }
+                }
                 Section("Tentang") {
                     Text(
-                        "Hiono Launcher 1.2", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium,
+                        "Hiono Launcher 1.5", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium,
                         textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
                     )
                     Text(
