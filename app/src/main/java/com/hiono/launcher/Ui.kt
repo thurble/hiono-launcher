@@ -160,6 +160,7 @@ val LocalEditMode = staticCompositionLocalOf { false }
 val LocalJiggle = staticCompositionLocalOf<State<Float>> { mutableFloatStateOf(0f) }
 /** id folder -> aplikasi di dalamnya (untuk gambar ikon folder). */
 val LocalFolderApps = staticCompositionLocalOf<Map<String, List<AppInfo>>> { emptyMap() }
+val LocalIconShape = staticCompositionLocalOf<Shape> { SquircleShape }
 
 fun appFont(ctx: android.content.Context, name: String): FontFamily = when (name) {
     "custom" -> runCatching {
@@ -337,6 +338,12 @@ fun HionoApp(
     CompositionLocalProvider(
         LocalBlurOk provides blurOk, LocalEditMode provides edit, LocalJiggle provides jig,
         LocalFolderApps provides folderApps, LocalLabel provides labelStyle,
+        LocalIconShape provides when (cfg.iconShape) {
+            "rounded" -> RoundedCornerShape(22.dp)
+            "circle" -> CircleShape
+            "square" -> androidx.compose.ui.graphics.RectangleShape
+            else -> SquircleShape
+        },
     ) {
     Box(Modifier.fillMaxSize().background(bgBrush)) {
         StandardHome(
@@ -1035,7 +1042,7 @@ fun AppIcon(
                 FolderIcon(app, size)
             } else if (b != null) {
                 // bitmap sudah squircle + anti-alias -> tidak perlu clip per ikon (lebih ringan saat scroll)
-                Image(b, null, Modifier.fillMaxSize(), filterQuality = FilterQuality.Medium)
+                Image(b, null, Modifier.fillMaxSize().clip(LocalIconShape.current), filterQuality = FilterQuality.Medium)
             } else {
                 Box(Modifier.fillMaxSize().clip(SquircleShape).background(Color.White.copy(.10f)))
             }
