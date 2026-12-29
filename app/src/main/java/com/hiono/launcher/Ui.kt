@@ -730,7 +730,13 @@ fun DragGhost(app: AppInfo, size: Dp, pos: () -> Offset) {
             .size(size).graphicsLayer { scaleX = 1.18f; scaleY = 1.18f; alpha = 0.92f },
     ) {
         if (app.isFolder) FolderIcon(app, size)
-        else bmp?.let { Image(it, null, Modifier.fillMaxSize()) }
+        else bmp?.let {
+            Image(
+                it, null,
+                Modifier.fillMaxSize().clip(LocalIconShape.current),
+                filterQuality = FilterQuality.Medium,
+            )
+        }
     }
 }
 
