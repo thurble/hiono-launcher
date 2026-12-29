@@ -178,6 +178,11 @@ fun SettingsScreen(
                     SliderRow("Ukuran ikon", cfg.iconSize.toFloat(), 44f..72f, { "${it.roundToInt()}" }) {
                         onCfg(cfg.copy(iconSize = it.roundToInt()))
                     }
+                    ChipsRow(
+                        "Bentuk ikon",
+                        listOf("iOS" to "squircle", "Membulat" to "rounded", "Lingkaran" to "circle", "Kotak" to "square"),
+                        cfg.iconShape,
+                    ) { onCfg(cfg.copy(iconShape = it)) }
                     SwitchRow("Tampilkan nama aplikasi", cfg.showLabel) { onCfg(cfg.copy(showLabel = it)) }
                 }
                 Section("Teks") {
