@@ -65,6 +65,7 @@ fun SettingsScreen(
     onClose: () -> Unit,
 ) {
     val ctx = LocalContext.current
+    var showLockPreview by remember { androidx.compose.runtime.mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -119,6 +120,10 @@ fun SettingsScreen(
                         val ri = defaultLauncherRoleIntent(ctx)
                         if (ri != null) roleLauncher.launch(ri) else openDefaultLauncherSettings(ctx)
                     }
+                }
+                Section("Layar kunci Hiono") {
+                    ActionRow("Pratinjau layar kunci Liquid Glass", "Tampilan contoh; keamanan tetap memakai kunci sistem OPPO") { showLockPreview = true }
+                    Text("Pratinjau ini tidak mengganti layar kunci atau PIN sistem.", color = Color(0xFF53657B), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 }
                 Section("Layar utama") {
                     Text(
@@ -239,6 +244,44 @@ fun SettingsScreen(
                     )
                 }
                 Spacer(Modifier.height(28.dp))
+            }
+        }
+        if (showLockPreview) {
+            LockScreenPreview(onClose = { showLockPreview = false })
+        }
+    }
+}
+
+@Composable
+private fun LockScreenPreview(onClose: () -> Unit) {
+    val now = remember { java.time.LocalDateTime.now() }
+    val time = now.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+    val date = now.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM", java.util.Locale("id", "ID")))
+    Box(
+        Modifier.fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFFB9DDF8), Color(0xFF789FC9), Color(0xFFDCEBFA))))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).padding(horizontal = 24.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("HIONO", color = Color.White.copy(.85f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.weight(1f))
+            Text(time, color = Color.White, fontSize = 82.sp, fontWeight = FontWeight.Light)
+            Text(date.replaceFirstChar { it.uppercase() }, color = Color.White.copy(.94f), fontSize = 17.sp)
+            Spacer(Modifier.height(30.dp))
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+                .background(Color.White.copy(.25f)).border(1.dp, Color.White.copy(.48f), RoundedCornerShape(28.dp))
+                .padding(18.dp)) {
+                Text("Pratinjau layar kunci", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text("PIN, sidik jari, dan keamanan tetap ditangani sistem OPPO.", color = Color.White.copy(.9f), fontSize = 13.sp)
+            }
+            Spacer(Modifier.weight(1f))
+            Text("Tampilan contoh · bukan layar kunci aktif", color = Color.White.copy(.8f), fontSize = 12.sp)
+            Spacer(Modifier.height(14.dp))
+            Box(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp))
+                .background(Color.White.copy(.32f)).clickable { onClose() }, contentAlignment = Alignment.Center) {
+                Text("Kembali ke Pengaturan", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             }
         }
     }
