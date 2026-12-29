@@ -57,6 +57,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -354,12 +356,26 @@ fun WidgetFrame(
 ) {
     val dens = LocalDensity.current.density
     var live by remember(item) { mutableStateOf(item) }
+    var dragging by remember(item.uid) { mutableStateOf(false) }
     val shape = RoundedCornerShape(22.dp)
     val canCfg = remember(item.appWidgetId) { item.kind == "sys" && ctl.canReconfigure(item) }
     val w = live.w.coerceIn(90f, maxOf(areaW, 90f))
     val h = live.h.coerceIn(64f, 900f)
     val x = live.x.coerceIn(0f, maxOf(areaW - w, 0f))
     val y = live.y.coerceIn(0f, maxOf(areaH - h, 0f))
+    // Posisi mengikuti jari tanpa jeda saat diseret, lalu kembali halus dengan pegas saat dilepas.
+    val settledX by animateFloatAsState(
+        targetValue = x,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 520f),
+        label = "widgetSettleX",
+    )
+    val settledY by animateFloatAsState(
+        targetValue = y,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 520f),
+        label = "widgetSettleY",
+    )
+    val displayX = if (dragging) x else settledX
+    val displayY = if (dragging) y else settledY
     // animasi muncul (pegas) saat widget baru ditambahkan
     val appear = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(Unit) {
@@ -367,7 +383,7 @@ fun WidgetFrame(
     }
 
     Box(
-        Modifier.offset { IntOffset((x * dens).roundToInt(), (y * dens).roundToInt()) }.size(w.dp, h.dp)
+        Modifier.offset { IntOffset((displayX * dens).roundToInt(), (displayY * dens).roundToInt()) }.size(w.dp, h.dp)
             .graphicsLayer {
                 val a = appear.value
                 scaleX = 0.8f + 0.2f * a
@@ -383,8 +399,9 @@ fun WidgetFrame(
                     .border(1.5.dp, Color.White.copy(.85f), shape)
                     .pointerInput(item.uid) {
                         detectDragGestures(
-                            onDragEnd = { ctl.update(live) },
-                            onDragCancel = { ctl.update(live) },
+                            onDragStart = { dragging = true },
+                            onDragEnd = { dragging = false; ctl.update(live) },
+                            onDragCancel = { dragging = false; ctl.update(live) },
                         ) { change, drag ->
                             change.consume()
                             live = live.copy(
