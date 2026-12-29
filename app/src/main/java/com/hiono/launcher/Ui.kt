@@ -1013,6 +1013,9 @@ fun AppIcon(
     val s = animateFloatAsState(
         if (pressed) 0.88f else 1f, spring(dampingRatio = 0.6f, stiffness = 600f), label = "press",
     )
+    val exitProgress = animateFloatAsState(
+        if (removing) 0f else 1f, tween(280), label = "appHide",
+    )
     val tap by rememberUpdatedState(onClick)
     val hold by rememberUpdatedState(onLong)
     val drag by rememberUpdatedState(onDragStart)
@@ -1024,9 +1027,9 @@ fun AppIcon(
         modifier
             .onGloballyPositioned { rectRef[0] = it.boundsInRoot(); bounds?.put(app.key, it.boundsInRoot()) }
             .graphicsLayer {
-                val exitScale = if (removing) 0.72f else 1f
+                val exitScale = 0.72f + 0.28f * exitProgress.value
                 scaleX = s.value * exitScale; scaleY = s.value * exitScale
-                alpha = if (hidden) 0f else if (removing) 0f else 1f
+                alpha = if (hidden) 0f else exitProgress.value
                 if (edit) rotationZ = jig.value * 1.8f * ph
             }
             .pointerInput(app.key) {
