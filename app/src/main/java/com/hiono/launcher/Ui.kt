@@ -187,6 +187,7 @@ fun HionoApp(
     val prefs = remember { Prefs(ctx) }
     var cfg by remember { mutableStateOf(prefs.cfg()) }
     var showSettings by remember { mutableStateOf(false) }
+    var showRecentApps by remember { mutableStateOf(false) }
     var showPicker by remember { mutableStateOf(false) }
     var styleItem by remember { mutableStateOf<WidgetItem?>(null) }
     var edit by remember { mutableStateOf(false) }
@@ -224,7 +225,7 @@ fun HionoApp(
         ordered.filter { it.key !in s }
     }
 
-    val popup = showSettings || menuApp != null || showPicker || styleItem != null || openFolder != null ||
+    val popup = showSettings || showRecentApps || menuApp != null || showPicker || styleItem != null || openFolder != null ||
         showAddMenu || showFolderEditor || folderChooser != null
     val pAnim = animateFloatAsState(if (drawerOpen) 1f else 0f, tween(300), label = "drawer")
     val dimAnim = animateFloatAsState(if (popup) 1f else 0f, tween(220), label = "popupDim")
@@ -237,6 +238,7 @@ fun HionoApp(
     }
     BackHandler(drawerOpen || popup || edit) {
         when {
+            showRecentApps -> showRecentApps = false
             styleItem != null -> styleItem = null
             showPicker -> showPicker = false
             folderChooser != null -> folderChooser = null
@@ -432,6 +434,19 @@ fun HionoApp(
                 onClose = { folderChooser = null },
             )
         }
+        if (showRecentApps) {
+            RecentAppsScreen(
+                apps = visible, tick = tick,
+                onLaunch = { app -> launchApp(ctx, app, LaunchOrigin.take()); showRecentApps = false },
+                onClose = { showRecentApps = false },
+                onGrant = {
+                    runCatching {
+                        ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                },
+            )
+        }
         if (showSettings) {
             SettingsScreen(
                 cfg = cfg, tick = tick,
@@ -451,7 +466,7 @@ fun HionoApp(
                     fontVer++
                     cfg = cfg.copy(font = "ios").also { prefs.save(it) }
                 },
-                onClose = { showSettings = false },
+                onClose = { showSettings = false }, onRecentApps = { showSettings = false; showRecentApps = true },
             )
         }
         if (showPicker) {
