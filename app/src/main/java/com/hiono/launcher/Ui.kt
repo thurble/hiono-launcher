@@ -1085,7 +1085,8 @@ fun DrawerLayer(
 fun FolderIcon(app: AppInfo, size: Dp) {
     val ctx = LocalContext.current.applicationContext
     val list = LocalFolderApps.current[app.cls].orEmpty().take(9)
-    val iconShape = LocalIconShape.current
+    // Ikon folder selalu memakai sudut membulat, tidak ikut opsi kotak pada ikon biasa.
+    val iconShape = RoundedCornerShape(22.dp)
     val minis by produceState(emptyList<ImageBitmap>(), list.map { it.key }) {
         value = list.map { IconCache.get(ctx, it) }
     }
@@ -1102,7 +1103,9 @@ fun FolderIcon(app: AppInfo, size: Dp) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     for (c in 0 until 3) {
                         Box(Modifier.size(mini)) {
-                            minis.getOrNull(r * 3 + c)?.let { Image(it, null, Modifier.fillMaxSize()) }
+                            minis.getOrNull(r * 3 + c)?.let {
+                                Image(it, null, Modifier.fillMaxSize().clip(RoundedCornerShape(4.dp)))
+                            }
                         }
                     }
                 }
@@ -1359,7 +1362,10 @@ fun FolderView(
         Column(
             Modifier.padding(horizontal = 22.dp).fillMaxWidth()
                 .graphicsLayer { scaleX = 0.7f + 0.3f * t; scaleY = 0.7f + 0.3f * t }
-                .popupGlass(RoundedCornerShape(36.dp), 0.9f)
+                // Permukaan panel hampir opak agar ikon dan teks home tidak tampak menembus.
+                .clip(RoundedCornerShape(36.dp))
+                .background(if (LocalPopupDark.current) Color(0xFF101B2A) else Color(0xFFE7F1FC))
+                .popupGlass(RoundedCornerShape(36.dp), 0.96f)
                 .noRipple {}
                 .padding(18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
