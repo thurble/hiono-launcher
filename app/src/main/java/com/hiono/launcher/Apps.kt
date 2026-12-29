@@ -353,7 +353,7 @@ object IconCache {
     private fun render(d: Drawable, n: Int): Bitmap {
         val out = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
-        if (d is AdaptiveIconDrawable) {
+        if (Build.VERSION.SDK_INT >= 26 && d is AdaptiveIconDrawable) {
             val m = (n * 0.25f).toInt()
             d.background?.let { it.setBounds(-m, -m, n + m, n + m); it.draw(c) }
             d.foreground?.let { it.setBounds(-m, -m, n + m, n + m); it.draw(c) }
@@ -380,7 +380,7 @@ object IconCache {
         val c = Canvas(out)
         val rect = RectF(0f, 0f, nf, nf)
         val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        if (d is AdaptiveIconDrawable || cornersOpaque(src)) {
+        if ((Build.VERSION.SDK_INT >= 26 && d is AdaptiveIconDrawable) || cornersOpaque(src)) {
             c.drawBitmap(src, 0f, 0f, p)
         } else {
             // ikon transparan: alas terang + ikon sedikit mengecil
