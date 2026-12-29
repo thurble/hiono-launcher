@@ -474,29 +474,28 @@ fun HionoApp(
                 onClose = { folderChooser = null },
             )
         }
-        if (showSettings) {
-            SettingsScreen(
-                cfg = cfg, tick = tick, popupDark = popupDark,
-                onPopupDark = { popupDark = it; popupThemePrefs.edit().putBoolean("dark", it).apply() },
-                onCfg = { cfg = it; prefs.save(it) },
-                onBgPicked = { bgVer++; cfg = cfg.copy(clockStyle = "image").also { prefs.save(it) } },
-                onClearBg = {
-                    clockBgFile(ctx).delete()
-                    bgVer++
-                    cfg = cfg.copy(clockStyle = "glass").also { prefs.save(it) }
-                },
-                onResetOrder = { order = emptyList(); prefs.setOrder(emptyList()) },
-                onResetDock = { dockKeys = null; prefs.clearDock() },
-                hidden = apps.filter { it.key in hidden }, onUnhide = { unhide(it.key) },
-                onFontPicked = { fontVer++; cfg = cfg.copy(font = "custom").also { prefs.save(it) } },
-                onClearFont = {
-                    fontFile(ctx).delete()
-                    fontVer++
-                    cfg = cfg.copy(font = "ios").also { prefs.save(it) }
-                },
-                onClose = { showSettings = false },
-            )
-        }
+        SettingsScreen(
+            visible = showSettings,
+            cfg = cfg, tick = tick, popupDark = popupDark,
+            onPopupDark = { popupDark = it; popupThemePrefs.edit().putBoolean("dark", it).apply() },
+            onCfg = { cfg = it; prefs.save(it) },
+            onBgPicked = { bgVer++; cfg = cfg.copy(clockStyle = "image").also { prefs.save(it) } },
+            onClearBg = {
+                clockBgFile(ctx).delete()
+                bgVer++
+                cfg = cfg.copy(clockStyle = "glass").also { prefs.save(it) }
+            },
+            onResetOrder = { order = emptyList(); prefs.setOrder(emptyList()) },
+            onResetDock = { dockKeys = null; prefs.clearDock() },
+            hidden = apps.filter { it.key in hidden }, onUnhide = { unhide(it.key) },
+            onFontPicked = { fontVer++; cfg = cfg.copy(font = "custom").also { prefs.save(it) } },
+            onClearFont = {
+                fontFile(ctx).delete()
+                fontVer++
+                cfg = cfg.copy(font = "ios").also { prefs.save(it) }
+            },
+            onClose = { showSettings = false },
+        )
         if (showPicker) {
             WidgetPicker(
                 widgets, curPage, clockTopY, !cfg.showClock,
