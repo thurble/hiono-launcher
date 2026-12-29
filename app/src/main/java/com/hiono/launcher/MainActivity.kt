@@ -36,13 +36,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Muat daftar aplikasi di thread latar (tidak memblokir layar), lalu panaskan cache ikon supaya scroll mulus. */
+    /** Muat daftar aplikasi di thread latar; ikon diproses bertahap saat benar-benar terlihat. */
     private fun refreshApps() {
         val app = applicationContext
         worker.execute {
-            val list = loadApps(app)
+            val list = runCatching { loadApps(app) }.getOrDefault(emptyList())
             runOnUiThread { if (!isDestroyed) apps = list }
-            list.forEach { runCatching { IconCache.bakeSync(app, it) } }
+            // Jangan memanggang seluruh ikon sekaligus: itu menghabiskan CPU dan RAM
+            // tepat saat launcher sedang dibuka. AppIcon akan mengisi cache sesuai kebutuhan.
         }
     }
 
