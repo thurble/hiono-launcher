@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
@@ -66,6 +67,7 @@ fun SettingsScreen(
 ) {
     val ctx = LocalContext.current
     var showLockPreview by remember { androidx.compose.runtime.mutableStateOf(false) }
+    var showMultiPreview by remember { androidx.compose.runtime.mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -90,9 +92,14 @@ fun SettingsScreen(
     val hasBg = remember(cfg.clockStyle, tick, defTick) { clockBgFile(ctx).exists() }
 
     Box(
-        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFFEAF4FF), Color(0xFFDCEBFA), Color(0xFFF4F8FD))))
+        Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFFDCEBFA), Color(0xFFBBD5F2), Color(0xFFEAF4FF))))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
     ) {
+        // Lapisan cahaya buram di belakang panel, bukan bidang putih/hitam polos.
+        Box(Modifier.align(Alignment.TopEnd).padding(top = 90.dp, end = (-55).dp).size(230.dp)
+            .clip(CircleShape).background(Color(0xFF75B9F5).copy(.48f)).blur(58.dp))
+        Box(Modifier.align(Alignment.BottomStart).padding(start = (-70).dp, bottom = 90.dp).size(250.dp)
+            .clip(CircleShape).background(Color(0xFF9A8BEF).copy(.30f)).blur(64.dp))
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars)) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
@@ -103,13 +110,13 @@ fun SettingsScreen(
                     Text("Hiono Launcher · by devnsepele", color = Color(0xFF53657B).copy(.82f), fontSize = 12.sp)
                 }
                 Box(
-                    Modifier.height(36.dp).popupGlass(RoundedCornerShape(18.dp), 0.6f).clickable { onClose() }
+                    Modifier.height(36.dp).settingsGlass(RoundedCornerShape(18.dp)).clickable { onClose() }
                         .padding(horizontal = 18.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text("Selesai", color = Color.White, fontSize = 14.sp) }
+                ) { Text("Selesai", color = Color(0xFF24466A), fontSize = 14.sp) }
             }
             Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 44.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Section("Launcher default") {
@@ -121,9 +128,10 @@ fun SettingsScreen(
                         if (ri != null) roleLauncher.launch(ri) else openDefaultLauncherSettings(ctx)
                     }
                 }
-                Section("Layar kunci Hiono") {
-                    ActionRow("Pratinjau layar kunci Liquid Glass", "Tampilan contoh; keamanan tetap memakai kunci sistem OPPO") { showLockPreview = true }
-                    Text("Pratinjau ini tidak mengganti layar kunci atau PIN sistem.", color = Color(0xFF53657B), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                Section("Layar kunci & multitasking") {
+                    ActionRow("Pratinjau layar kunci Liquid Glass", "Jam, status, notifikasi, dan keypad contoh") { showLockPreview = true }
+                    ActionRow("Pratinjau multitasking Liquid Glass", "Kartu aplikasi dan panel sistem contoh") { showMultiPreview = true }
+                    Text("Keduanya pratinjau Hiono. Kunci, PIN, panel status, dan Recent Apps aktif tetap milik ColorOS.", color = Color(0xFF53657B), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 }
                 Section("Layar utama") {
                     Text(
@@ -246,9 +254,8 @@ fun SettingsScreen(
                 Spacer(Modifier.height(28.dp))
             }
         }
-        if (showLockPreview) {
-            LockScreenPreview(onClose = { showLockPreview = false })
-        }
+        if (showLockPreview) LockScreenPreview(onClose = { showLockPreview = false })
+        if (showMultiPreview) MultitaskingPreview(onClose = { showMultiPreview = false })
     }
 }
 
@@ -263,6 +270,8 @@ private fun LockScreenPreview(onClose: () -> Unit) {
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
         contentAlignment = Alignment.Center,
     ) {
+        Box(Modifier.align(Alignment.TopEnd).padding(top = 130.dp, end = (-50).dp).size(220.dp).clip(CircleShape).background(Color.White.copy(.28f)).blur(54.dp))
+        Box(Modifier.align(Alignment.BottomStart).padding(start = (-60).dp, bottom = 130.dp).size(240.dp).clip(CircleShape).background(Color(0xFF7CC8FF).copy(.5f)).blur(60.dp))
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).padding(horizontal = 24.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Text("HIONO", color = Color.White.copy(.85f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -271,7 +280,7 @@ private fun LockScreenPreview(onClose: () -> Unit) {
             Text(date.replaceFirstChar { it.uppercase() }, color = Color.White.copy(.94f), fontSize = 17.sp)
             Spacer(Modifier.height(30.dp))
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
-                .background(Color.White.copy(.25f)).border(1.dp, Color.White.copy(.48f), RoundedCornerShape(28.dp))
+                .background(Brush.verticalGradient(listOf(Color.White.copy(.42f), Color.White.copy(.16f)))).border(1.dp, Color.White.copy(.58f), RoundedCornerShape(28.dp))
                 .padding(18.dp)) {
                 Text("Pratinjau layar kunci", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 Text("PIN, sidik jari, dan keamanan tetap ditangani sistem OPPO.", color = Color.White.copy(.9f), fontSize = 13.sp)
@@ -280,22 +289,61 @@ private fun LockScreenPreview(onClose: () -> Unit) {
             Text("Tampilan contoh · bukan layar kunci aktif", color = Color.White.copy(.8f), fontSize = 12.sp)
             Spacer(Modifier.height(14.dp))
             Box(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp))
-                .background(Color.White.copy(.32f)).clickable { onClose() }, contentAlignment = Alignment.Center) {
+                .background(Color.White.copy(.34f)).border(1.dp, Color.White.copy(.5f), RoundedCornerShape(23.dp)).clickable { onClose() }, contentAlignment = Alignment.Center) {
                 Text("Kembali ke Pengaturan", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             }
         }
     }
 }
 
+
+@Composable
+private fun MultitaskingPreview(onClose: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF9FC9EE), Color(0xFF718FB7), Color(0xFFD8E8F8))))) {
+        Box(Modifier.align(Alignment.TopEnd).padding(top = 90.dp, end = (-50).dp).size(220.dp).clip(CircleShape).background(Color.White.copy(.32f)).blur(56.dp))
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).padding(horizontal = 22.dp, vertical = 20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Multitasking", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Pratinjau kartu aplikasi", color = Color.White.copy(.82f), fontSize = 13.sp)
+                }
+                Box(Modifier.settingsGlass(RoundedCornerShape(20.dp)).clickable { onClose() }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Text("Tutup", color = Color(0xFF24466A), fontSize = 14.sp)
+                }
+            }
+            Spacer(Modifier.height(22.dp))
+            listOf("Pengaturan" to "Kontrol perangkat dan preferensi", "Galeri" to "Foto dan video terbaru", "Musik" to "Sedang diputar").forEachIndexed { i, item ->
+                Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).settingsGlass(RoundedCornerShape(30.dp)).padding(18.dp)) {
+                    Box(Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(20.dp))
+                        .background(Brush.linearGradient(listOf(Color.White.copy(.52f), Color(0xFFB8D7F5).copy(.45f), Color.White.copy(.22f))))) {
+                        Text(item.first, Modifier.align(Alignment.Center), color = Color(0xFF284A6D), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(item.first, color = Color(0xFF243B55), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(item.second, color = Color(0xFF526B86), fontSize = 12.sp)
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Text("Contoh visual · Recent Apps asli tetap dikendalikan ColorOS", color = Color.White.copy(.9f), fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+private fun Modifier.settingsGlass(shape: RoundedCornerShape): Modifier = this
+    .clip(shape)
+    .background(Color(0xFFB9D8F5).copy(.40f))
+    .background(Brush.verticalGradient(listOf(Color.White.copy(.46f), Color.White.copy(.16f), Color(0xFF8DB7E2).copy(.12f))))
+    .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.78f), Color.White.copy(.24f))), shape)
+
 @Composable
 fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column {
         Text(
-            title.uppercase(), color = Color.White.copy(.6f), fontSize = 12.sp,
+            title.uppercase(), color = Color(0xFF526B86), fontSize = 12.sp,
             modifier = Modifier.padding(start = 12.dp, bottom = 6.dp),
         )
         Column(
-            Modifier.fillMaxWidth().popupGlass(RoundedCornerShape(22.dp), 0.55f).padding(vertical = 6.dp),
+            Modifier.fillMaxWidth().settingsGlass(RoundedCornerShape(22.dp)).padding(vertical = 6.dp),
             content = content,
         )
     }
@@ -304,7 +352,7 @@ fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
 @Composable
 fun <T> ChipsRow(title: String, options: List<Pair<String, T>>, selected: T, onSelect: (T) -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text(title, color = Color.White, fontSize = 15.sp)
+        Text(title, color = Color(0xFF243B55), fontSize = 15.sp)
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { (label, v) ->
@@ -353,8 +401,8 @@ fun SliderRow(
     var v by remember(value) { mutableFloatStateOf(value) }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
-            Text(fmt(v), color = Color.White.copy(.7f), fontSize = 14.sp)
+            Text(title, color = Color(0xFF243B55), fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Text(fmt(v), color = Color(0xFF526B86), fontSize = 14.sp)
         }
         Slider(
             value = v, onValueChange = { v = it }, valueRange = range,
@@ -392,8 +440,8 @@ fun ActionRow(title: String, sub: String, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontSize = 15.sp)
-            Text(sub, color = Color.White.copy(.65f), fontSize = 12.sp)
+            Text(title, color = Color(0xFF243B55), fontSize = 15.sp)
+            Text(sub, color = Color(0xFF526B86), fontSize = 12.sp)
         }
         Text("›", color = Color.White.copy(.6f), fontSize = 22.sp)
     }
