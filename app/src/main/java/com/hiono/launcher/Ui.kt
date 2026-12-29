@@ -105,6 +105,9 @@ fun Modifier.glass(shape: Shape, a: Float = 0.16f, base: Float = 0.17f): Modifie
 /** True bila blur lintas-jendela sistem aktif (Android 12+, bukan mode hemat baterai). Bila tidak, skrim dibuat lebih pekat. */
 val LocalBlurOk = staticCompositionLocalOf { true }
 
+/** Android 7–11 tidak mendukung RenderEffect blur; gunakan tanpa blur agar layar tidak crash. */
+fun Modifier.safeBlur(radius: Dp): Modifier = if (Build.VERSION.SDK_INT >= 31) this.blur(radius) else this
+
 /**
  * Panel popup ala iOS liquid glass: pekat (minimal 80%), kilau di atas, rim terang tipis.
  * Opasitas rendah dari pemanggil lama otomatis dinaikkan supaya tidak tembus pandang.
