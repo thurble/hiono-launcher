@@ -31,8 +31,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -582,7 +580,6 @@ fun ActionRow(title: String, sub: String, onClick: () -> Unit) {
             Text(title, color = Color(0xFF243B55), fontSize = 15.sp)
             Text(sub, color = Color(0xFF526B86), fontSize = 12.sp)
         }
-        Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Color.White.copy(.6f), modifier = Modifier.size(20.dp))
     }
 }
 
