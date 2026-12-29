@@ -2,18 +2,22 @@
 
 package com.hiono.launcher
 
+import android.app.Activity
 import android.os.Build
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.*
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
@@ -76,6 +81,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Size
@@ -102,33 +109,51 @@ fun Modifier.glass(shape: Shape, a: Float = 0.16f, base: Float = 0.17f): Modifie
 /** True bila blur lintas-jendela sistem aktif (Android 12+, bukan mode hemat baterai). Bila tidak, skrim dibuat lebih pekat. */
 val LocalBlurOk = staticCompositionLocalOf { true }
 
+/** Android 7–11 tidak mendukung RenderEffect blur; gunakan tanpa blur agar layar tidak crash. */
+fun Modifier.safeBlur(radius: Dp): Modifier = if (Build.VERSION.SDK_INT >= 31) this.blur(radius) else this
+
 /**
  * Panel popup ala iOS liquid glass: pekat (minimal 80%), kilau di atas, rim terang tipis.
  * Opasitas rendah dari pemanggil lama otomatis dinaikkan supaya tidak tembus pandang.
  */
-fun Modifier.popupGlass(shape: Shape, opacity: Float = 0.92f): Modifier = this
-    .clip(shape)
-    .background(Color(0xFF1C1C1E).copy(opacity.coerceIn(0.80f, 0.98f)))
-    .background(Brush.verticalGradient(listOf(Color.White.copy(.17f), Color.White.copy(.04f), Color.Transparent)))
-    .border(
-        0.8.dp,
-        Brush.verticalGradient(listOf(Color.White.copy(.46f), Color.White.copy(.07f), Color.White.copy(.18f))),
-        shape,
-    )
+@Composable
+fun Modifier.popupGlass(shape: Shape, opacity: Float = 0.92f): Modifier {
+    val dark = LocalPopupDark.current
+    val base = if (dark) Color(0xFF182B40) else Color(0xFF6F9FD0)
+    val strength = opacity.coerceIn(0.7f, 0.96f) - 0.14f
+    return this.clip(shape)
+        .background(base.copy(strength))
+        .background(Brush.verticalGradient(listOf(Color.White.copy(if (dark) .20f else .52f), Color.White.copy(.13f), Color.Transparent)))
+        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.78f), Color.White.copy(.20f), Color.White.copy(.48f))), shape)
+}
 
 /**
  * Skrim di belakang popup/drawer: gelap kebiruan, makin pekat ke bawah. [strength] menambah kepekatan.
  * Tanpa blur sistem skrim otomatis lebih pekat agar isi tetap terbaca dan tidak "bolong".
  */
 @Composable
-fun Modifier.liquidScrim(strength: Float = 0f): Modifier {
-    val extra = strength + if (LocalBlurOk.current) 0f else 0.20f
-    val tint = Color(0xFF0A0B10)
-    return background(
-        Brush.verticalGradient(
-            listOf(tint.copy((0.60f + extra).coerceAtMost(0.96f)), tint.copy((0.74f + extra).coerceAtMost(0.97f))),
-        ),
-    )
+fun Modifier.liquidScrim(strength: Float = 0f): Modifier = this
+
+/**
+ * Latar penuh & pekat untuk semua popup dan layar Pengaturan: gradien biru lembut + dua cahaya radial.
+ * Tidak memakai blur sehingga aman di semua versi Android, dan tidak ada teks/ikon home yang tembus.
+ */
+@Composable
+fun LiquidBackdrop(modifier: Modifier = Modifier) {
+    val dark = LocalPopupDark.current
+    val base = if (dark) listOf(Color(0xFF0E1622), Color(0xFF1A2C42), Color(0xFF111C2B))
+    else listOf(Color(0xFFDCEBFA), Color(0xFFBBD5F2), Color(0xFFEAF4FF))
+    val glowA = if (dark) Color(0xFF2F6FB5) else Color(0xFF75B9F5)
+    val glowB = if (dark) Color(0xFF5B4BB0) else Color(0xFF9A8BEF)
+    Canvas(modifier.fillMaxSize().noRipple { }) {
+        drawRect(Brush.verticalGradient(base))
+        val ra = size.width * 0.75f
+        val ca = Offset(size.width * 0.95f, size.height * 0.16f)
+        drawCircle(Brush.radialGradient(listOf(glowA.copy(.55f), Color.Transparent), center = ca, radius = ra), radius = ra, center = ca)
+        val rb = size.width * 0.8f
+        val cb = Offset(size.width * 0.05f, size.height * 0.86f)
+        drawCircle(Brush.radialGradient(listOf(glowB.copy(.38f), Color.Transparent), center = cb, radius = rb), radius = rb, center = cb)
+    }
 }
 
 // ---------------------------------------------------------------- bentuk, font, state global UI
@@ -136,20 +161,12 @@ fun Modifier.liquidScrim(strength: Float = 0f): Modifier {
 /** Bentuk squircle iOS (superellipse n=5), sama dengan bentuk ikon yang dipanggang. */
 object SquircleShape : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val p = Path()
-        val a = size.width / 2f
-        val b = size.height / 2f
-        val steps = 96
-        for (k in 0..steps) {
-            val t = 2.0 * Math.PI * k / steps
-            val c = cos(t)
-            val s = sin(t)
-            val x = a + a * sign(c) * abs(c).pow(0.4)
-            val y = b + b * sign(s) * abs(s).pow(0.4)
-            if (k == 0) p.moveTo(x.toFloat(), y.toFloat()) else p.lineTo(x.toFloat(), y.toFloat())
-        }
-        p.close()
-        return Outline.Generic(p)
+        val r = minOf(size.width, size.height) * 0.235f
+        return Outline.Rounded(
+            androidx.compose.ui.geometry.RoundRect(
+                0f, 0f, size.width, size.height, androidx.compose.ui.geometry.CornerRadius(r, r),
+            ),
+        )
     }
 }
 
@@ -157,9 +174,12 @@ class LabelStyle(val size: Int, val color: Color, val bold: Boolean)
 
 val LocalLabel = staticCompositionLocalOf { LabelStyle(11, Color.White, false) }
 val LocalEditMode = staticCompositionLocalOf { false }
+val LocalRemovingApps = staticCompositionLocalOf { emptySet<String>() }
 val LocalJiggle = staticCompositionLocalOf<State<Float>> { mutableFloatStateOf(0f) }
 /** id folder -> aplikasi di dalamnya (untuk gambar ikon folder). */
 val LocalFolderApps = staticCompositionLocalOf<Map<String, List<AppInfo>>> { emptyMap() }
+val LocalIconShape = staticCompositionLocalOf<Shape> { SquircleShape }
+val LocalPopupDark = staticCompositionLocalOf { false }
 
 fun appFont(ctx: android.content.Context, name: String): FontFamily = when (name) {
     "custom" -> runCatching {
@@ -185,6 +205,8 @@ fun HionoApp(
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx) }
     var cfg by remember { mutableStateOf(prefs.cfg()) }
+    val popupThemePrefs = remember { ctx.getSharedPreferences("hiono_popup_ui", 0) }
+    var popupDark by remember { mutableStateOf(popupThemePrefs.getBoolean("dark", false)) }
     var showSettings by remember { mutableStateOf(false) }
     var showPicker by remember { mutableStateOf(false) }
     var styleItem by remember { mutableStateOf<WidgetItem?>(null) }
@@ -196,6 +218,8 @@ fun HionoApp(
     var menuApp by remember { mutableStateOf<AppInfo?>(null) }
     var folders by remember { mutableStateOf(prefs.folders()) }
     var hidden by remember { mutableStateOf(prefs.hidden()) }
+    var removingKeys by remember { mutableStateOf(emptySet<String>()) }
+    val hideScope = rememberCoroutineScope()
     var openFolder by remember { mutableStateOf<String?>(null) }
     var showAddMenu by remember { mutableStateOf(false) }
     var showFolderEditor by remember { mutableStateOf(false) }
@@ -206,7 +230,19 @@ fun HionoApp(
         value = withContext(Dispatchers.IO) { loadClockBg(ctx) }
     }
 
-    val visible = remember(apps, hidden) { apps.filter { it.key !in hidden } }
+    var shownApps by remember { mutableStateOf(apps) }
+    var uninstalling by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(apps) {
+        val keys = apps.map { it.key }.toSet()
+        val gone = shownApps.filter { it.key !in keys }
+        if (gone.isEmpty() || shownApps.isEmpty()) { shownApps = apps; uninstalling = emptySet(); return@LaunchedEffect }
+        uninstalling = gone.map { it.key }.toSet()
+        shownApps = apps + gone
+        delay(300)
+        shownApps = apps
+        uninstalling = emptySet()
+    }
+    val visible = remember(shownApps, hidden) { shownApps.filter { it.key !in hidden } }
     val byKey = remember(visible) { visible.associateBy { it.key } }
     val inFolder = remember(folders) { folders.flatMap { it.keys }.toSet() }
     val folderApps = remember(folders, byKey) { folders.associate { f -> f.id to f.keys.mapNotNull { byKey[it] } } }
@@ -225,6 +261,9 @@ fun HionoApp(
 
     val popup = showSettings || menuApp != null || showPicker || styleItem != null || openFolder != null ||
         showAddMenu || showFolderEditor || folderChooser != null
+    // Jangan mengubah system navigation bar: beberapa ROM ColorOS dapat menutup
+    // activity saat controller system bars dipanggil dari komposisi.
+    // Dock aplikasi disembunyikan melalui konfigurasi home saat overlay terbuka.
     val pAnim = animateFloatAsState(if (drawerOpen) 1f else 0f, tween(300), label = "drawer")
     val dimAnim = animateFloatAsState(if (popup) 1f else 0f, tween(220), label = "popupDim")
     val drawerVisible by remember { derivedStateOf { pAnim.value > 0.01f } }
@@ -291,10 +330,24 @@ fun HionoApp(
         if (openFolder == id) openFolder = null
     }
     fun hide(key: String) {
-        val h = hidden + key
-        hidden = h
-        prefs.setHidden(h)
-        if (dock.any { it.key == key }) saveDock(dock.filter { it.key != key })
+        if (key in hidden || key in removingKeys) return
+        removingKeys = removingKeys + key
+        menuApp = null
+        hideScope.launch {
+            delay(300)
+            val h = hidden + key
+            hidden = h
+            prefs.setHidden(h)
+            if (dock.any { it.key == key }) saveDock(dock.filter { it.key != key })
+            // Aplikasi tersembunyi tidak boleh tertinggal di dalam folder.
+            if (folders.any { key in it.keys }) saveFolders(folders.mapNotNull { folder ->
+                if (key !in folder.keys) folder else {
+                    val remaining = folder.keys - key
+                    if (remaining.isEmpty()) null else folder.copy(keys = remaining)
+                }
+            })
+            removingKeys = removingKeys - key
+        }
     }
     fun unhide(key: String) {
         val h = hidden - key
@@ -313,11 +366,11 @@ fun HionoApp(
     val lay = remember(blurOn) {
         val m = Modifier.graphicsLayer {
             val p = pAnim.value
-            alpha = 1f - p * 0.85f
+            alpha = (1f - p * 0.85f) * (1f - dimAnim.value)
             scaleX = 1f - p * 0.06f
             scaleY = 1f - p * 0.06f
         }
-        if (blurOn) m.blur(22.dp) else m
+        m
     }
     val bgBrush = remember { Brush.verticalGradient(listOf(Color.Black.copy(.15f), Color.Black.copy(.35f))) }
 
@@ -335,12 +388,22 @@ fun HionoApp(
 
     ProvideTextStyle(TextStyle(fontFamily = font, letterSpacing = tracking)) {
     CompositionLocalProvider(
-        LocalBlurOk provides blurOk, LocalEditMode provides edit, LocalJiggle provides jig,
+        LocalBlurOk provides blurOk, LocalPopupDark provides popupDark,
+        LocalEditMode provides edit, LocalJiggle provides jig,
+        LocalRemovingApps provides (removingKeys + uninstalling),
         LocalFolderApps provides folderApps, LocalLabel provides labelStyle,
+        LocalIconShape provides when (cfg.iconShape) {
+            "rounded" -> RoundedCornerShape(22.dp)
+            "circle" -> CircleShape
+            "square" -> RoundedCornerShape(10.dp)
+            else -> SquircleShape
+        },
     ) {
     Box(Modifier.fillMaxSize().background(bgBrush)) {
         StandardHome(
-            rest = rest, dock = dock, cfg = cfg, clockBg = clockBg, ctl = widgets,
+            rest = rest, dock = if (popup) emptyList() else dock,
+            cfg = if (popup) cfg.copy(showDock = false) else cfg,
+            clockBg = clockBg, ctl = widgets,
             edit = edit, setEdit = { edit = it }, onStyleWidget = { styleItem = it },
             onRemoveClock = { cfg = cfg.copy(showClock = false).also { prefs.save(it) } },
             onPage = { curPage = it },
@@ -348,9 +411,20 @@ fun HionoApp(
             onLaunch = open, onMenu = { menuApp = it },
             onDock = { saveDock(it) }, onReorder = { a, b -> reorder(a, b) }, modifier = lay,
         )
-        if (drawerVisible) DrawerLayer(visible, { pAnim.value }, true, cfg, blurOn, { setDrawer(false) }, open) { menuApp = it }
+        if (drawerVisible) Box(Modifier.graphicsLayer { alpha = 1f - dimAnim.value }) {
+            DrawerLayer(visible, { pAnim.value }, true, cfg, blurOn, { setDrawer(false) }, open) { menuApp = it }
+        }
+
+        // Backdrop tunggal, pekat, untuk seluruh popup: tidak ada teks home yang terlihat di belakangnya.
+        if (popup) {
+            if (blurOk && Build.VERSION.SDK_INT >= 31) {
+                // wallpaper diburamkan oleh sistem; hanya redup tipis, tanpa teks/ikon home
+                Box(Modifier.fillMaxSize().noRipple { }.background(Color(0xFF0B1422).copy(if (popupDark) .34f else .14f)))
+            } else LiquidBackdrop()
+        }
+
         AnimatedVisibility(
-            visible = edit && !drawerVisible,
+            visible = edit && !drawerVisible && !popup,
             enter = fadeIn(tween(220)) + slideInVertically { -it / 2 },
             exit = fadeOut(tween(150)) + slideOutVertically { -it / 2 },
         ) {
@@ -417,28 +491,28 @@ fun HionoApp(
                 onClose = { folderChooser = null },
             )
         }
-        if (showSettings) {
-            SettingsScreen(
-                cfg = cfg, tick = tick,
-                onCfg = { cfg = it; prefs.save(it) },
-                onBgPicked = { bgVer++; cfg = cfg.copy(clockStyle = "image").also { prefs.save(it) } },
-                onClearBg = {
-                    clockBgFile(ctx).delete()
-                    bgVer++
-                    cfg = cfg.copy(clockStyle = "glass").also { prefs.save(it) }
-                },
-                onResetOrder = { order = emptyList(); prefs.setOrder(emptyList()) },
-                onResetDock = { dockKeys = null; prefs.clearDock() },
-                hidden = apps.filter { it.key in hidden }, onUnhide = { unhide(it.key) },
-                onFontPicked = { fontVer++; cfg = cfg.copy(font = "custom").also { prefs.save(it) } },
-                onClearFont = {
-                    fontFile(ctx).delete()
-                    fontVer++
-                    cfg = cfg.copy(font = "ios").also { prefs.save(it) }
-                },
-                onClose = { showSettings = false },
-            )
-        }
+        SettingsScreen(
+            visible = showSettings,
+            cfg = cfg, tick = tick, popupDark = popupDark,
+            onPopupDark = { popupDark = it; popupThemePrefs.edit().putBoolean("dark", it).apply() },
+            onCfg = { cfg = it; prefs.save(it) },
+            onBgPicked = { bgVer++; cfg = cfg.copy(clockStyle = "image").also { prefs.save(it) } },
+            onClearBg = {
+                clockBgFile(ctx).delete()
+                bgVer++
+                cfg = cfg.copy(clockStyle = "glass").also { prefs.save(it) }
+            },
+            onResetOrder = { order = emptyList(); prefs.setOrder(emptyList()) },
+            onResetDock = { dockKeys = null; prefs.clearDock() },
+            hidden = apps.filter { it.key in hidden }, onUnhide = { unhide(it.key) },
+            onFontPicked = { fontVer++; cfg = cfg.copy(font = "custom").also { prefs.save(it) } },
+            onClearFont = {
+                fontFile(ctx).delete()
+                fontVer++
+                cfg = cfg.copy(font = "ios").also { prefs.save(it) }
+            },
+            onClose = { showSettings = false },
+        )
         if (showPicker) {
             WidgetPicker(
                 widgets, curPage, clockTopY, !cfg.showClock,
@@ -533,6 +607,7 @@ fun StandardHome(
     modifier: Modifier = Modifier,
 ) {
     val bounds = remember { HashMap<String, Rect>() }
+    val pageScope = rememberCoroutineScope()
     var dockRect by remember { mutableStateOf<Rect?>(null) }
     var dragApp by remember { mutableStateOf<AppInfo?>(null) }
     var dragFromDock by remember { mutableStateOf(false) }
@@ -580,12 +655,12 @@ fun StandardHome(
         derivedStateOf {
             val a = dragApp
             if (a == null || !dragMoved || dockRect?.contains(dragPos) == true) null
-            else bounds.entries.firstOrNull { it.key != a.key && it.value.contains(dragPos) }?.key
+            else bounds.entries.firstOrNull { it.key != a.key && it.value.deflate(minOf(it.value.width, it.value.height) * 0.22f).contains(dragPos) }?.key
         }
     }
     LaunchedEffect(hoverKey) {
         val k = hoverKey ?: return@LaunchedEffect
-        delay(150)
+        delay(90)
         val a = dragApp ?: return@LaunchedEffect
         if (k in restKeys.value) reorderNow.value(a.key, k)
     }
@@ -658,16 +733,47 @@ fun StandardHome(
                 // pager selebar layar (tanpa padding) agar halaman tidak terpotong saat digeser
                 HorizontalPager(
                     state = pager,
+                    beyondViewportPageCount = 1,
                     modifier = Modifier.fillMaxSize().padding(bottom = dotsH),
                     verticalAlignment = Alignment.Top,
+                    flingBehavior = PagerDefaults.flingBehavior(
+                        state = pager,
+                        snapAnimationSpec = tween(durationMillis = cfg.pageAnimDuration),
+                    ),
                 ) { i ->
                     Box(
                         Modifier.fillMaxSize()
                             .graphicsLayer {
-                                val a = abs((pager.currentPage - i) + pager.currentPageOffsetFraction).coerceAtMost(1f)
-                                alpha = 1f - 0.4f * a
-                                val sc = 1f - 0.05f * a
-                                scaleX = sc; scaleY = sc
+                                val offset = (pager.currentPage - i) + pager.currentPageOffsetFraction
+                                val distance = abs(offset).coerceIn(0f, 1f)
+                                if (!cfg.pageAnimEnabled || cfg.pageAnimStyle == "none") {
+                                    alpha = 1f
+                                    scaleX = 1f; scaleY = 1f
+                                    translationX = 0f
+                                    rotationY = 0f
+                                } else when (cfg.pageAnimStyle) {
+                                    "fade" -> {
+                                        alpha = 1f - 0.72f * distance
+                                        val scale = 0.96f + 0.04f * (1f - distance)
+                                        scaleX = scale; scaleY = scale
+                                        translationX = 0f
+                                        rotationY = 0f
+                                    }
+                                    "3d" -> {
+                                        alpha = 1f - 0.18f * distance
+                                        val scale = 1f - 0.04f * distance
+                                        scaleX = scale; scaleY = scale
+                                        translationX = -offset * size.width * 0.06f
+                                        rotationY = offset * 18f
+                                    }
+                                    else -> {
+                                        // geser asli tanpa paralaks: tidak ada tepi halaman yang terlihat terpotong
+                                        alpha = 1f
+                                        scaleX = 1f; scaleY = 1f
+                                        translationX = 0f
+                                        rotationY = 0f
+                                    }
+                                }
                             }
                             .onEmptyLongPress(!edit) { setEdit(true) }
                     ) {
@@ -684,12 +790,16 @@ fun StandardHome(
                                 )
                             }
                             ctl.items.filter { it.page == i }.forEach { wi ->
-                                key(wi.uid) { WidgetFrame(wi, areaW.value, pageH.value, edit, ctl, onStyleWidget) }
+                                key(wi.uid) {
+                                    WidgetFrame(wi, areaW.value, pageH.value, edit, ctl, onStyleWidget) { np ->
+                                        pageScope.launch { delay(160); pager.animateScrollToPage(np) }
+                                    }
+                                }
                             }
                         }
                     }
                 }
-                PageDots(pageCount, pager.currentPage, Modifier.align(Alignment.BottomCenter))
+                if (cfg.showDots) PageDots(pageCount, pager.currentPage, Modifier.align(Alignment.BottomCenter))
             }
             if (cfg.showDock) {
                 DockBar(
@@ -714,11 +824,27 @@ fun DragGhost(app: AppInfo, size: Dp, pos: () -> Offset) {
             .size(size).graphicsLayer { scaleX = 1.18f; scaleY = 1.18f; alpha = 0.92f },
     ) {
         if (app.isFolder) FolderIcon(app, size)
-        else bmp?.let { Image(it, null, Modifier.fillMaxSize()) }
+        else bmp?.let {
+            Image(
+                it, null,
+                Modifier.fillMaxSize().clip(LocalIconShape.current),
+                filterQuality = FilterQuality.Medium,
+            )
+        }
     }
 }
 
 /** Grid rapi: lebar sel = lebar halaman / kolom, tinggi sel = tinggi halaman / baris. Sel null = kosong (tertutup widget). */
+@Composable
+private fun Modifier.slideTo(target: IntOffset): Modifier {
+    val anim = remember { androidx.compose.animation.core.Animatable(target, IntOffset.VectorConverter) }
+    LaunchedEffect(target) {
+        if (anim.targetValue != target) anim.animateTo(target, spring(dampingRatio = 0.82f, stiffness = 520f))
+    }
+    return this.offset { anim.value }
+}
+
+/** Grid rapi: tiap ikon punya posisi sendiri dan meluncur halus saat urutan berubah (pindah, sembunyikan, hapus). */
 @Composable
 fun IconGrid(
     list: List<AppInfo?>, cfg: Cfg, cellH: Dp, onLaunch: (AppInfo) -> Unit, onBadge: (AppInfo) -> Unit,
@@ -730,22 +856,24 @@ fun IconGrid(
         val want = cfg.iconSize.dp
         val fit = cellW - 14.dp
         val icon = if (want < fit) want else fit
-        Column {
-            list.chunked(cfg.cols).forEach { row ->
-                Row(Modifier.fillMaxWidth().height(cellH)) {
-                    row.forEach { a ->
-                        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                            if (a != null) {
-                                AppIcon(
-                                    app = a, size = icon, label = cfg.showLabel,
-                                    onClick = { onLaunch(a) }, onLong = {},
-                                    bounds = bounds, hidden = dragKey == a.key,
-                                    onDragStart = { pos -> onHold(a, pos) }, badge = { onBadge(a) },
-                                )
-                            }
+        val dens = LocalDensity.current
+        val cw = with(dens) { cellW.roundToPx() }
+        val ch = with(dens) { cellH.roundToPx() }
+        val rowsUsed = (list.size + cfg.cols - 1) / cfg.cols
+        Box(Modifier.fillMaxWidth().height(cellH * rowsUsed)) {
+            list.forEachIndexed { i, a ->
+                if (a != null) {
+                    key(a.key) {
+                        val target = IntOffset((i % cfg.cols) * cw, (i / cfg.cols) * ch)
+                        Box(Modifier.size(cellW, cellH).slideTo(target), contentAlignment = Alignment.Center) {
+                            AppIcon(
+                                app = a, size = icon, label = cfg.showLabel,
+                                onClick = { onLaunch(a) }, onLong = {},
+                                bounds = bounds, hidden = dragKey == a.key,
+                                onDragStart = { pos -> onHold(a, pos) }, badge = { onBadge(a) },
+                            )
                         }
                     }
-                    repeat(cfg.cols - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -767,13 +895,15 @@ fun DockBar(
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
         dock.forEach { a ->
-            AppIcon(
-                app = a, size = cfg.dockIcon.dp, label = false,
-                onClick = { onLaunch(a) }, onLong = { onLong(a) },
-                bounds = bounds, hidden = dragKey == a.key,
-                onDragStart = onHold?.let { h -> { pos: Offset -> h(a, pos) } },
-                badge = { onLong(a) },
-            )
+            key(a.key) {
+                AppIcon(
+                    app = a, size = cfg.dockIcon.dp, label = false,
+                    onClick = { onLaunch(a) }, onLong = { onLong(a) },
+                    bounds = bounds, hidden = dragKey == a.key,
+                    onDragStart = onHold?.let { h -> { pos: Offset -> h(a, pos) } },
+                    badge = { onLong(a) },
+                )
+            }
         }
     }
 }
@@ -836,7 +966,7 @@ fun ClockCard(cfg: Cfg, bg: ImageBitmap?, edit: Boolean, onSettings: () -> Unit,
                 Modifier.align(Alignment.TopStart).padding(8.dp).size(28.dp).clip(CircleShape)
                     .background(Red).clickable { onRemove() },
                 contentAlignment = Alignment.Center,
-            ) { Text("✕", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+            ) { ModernGlyph("close", Color.White, 12.dp) }
         } else {
             Box(
                 Modifier.align(Alignment.TopEnd).padding(12.dp).size(38.dp).clip(CircleShape)
@@ -869,7 +999,7 @@ fun DrawerLayer(
                 scaleX = sc; scaleY = sc
             }
             // saat ada popup di atas drawer, drawer ikut di-blur (hanya diam, jadi murah)
-            .then(if (blurred) Modifier.blur(20.dp) else Modifier)
+            .then(if (blurred) Modifier.safeBlur(20.dp) else Modifier)
             .liquidScrim(0.02f)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .windowInsetsPadding(WindowInsets.systemBars)
@@ -933,15 +1063,16 @@ fun DrawerLayer(
 fun FolderIcon(app: AppInfo, size: Dp) {
     val ctx = LocalContext.current.applicationContext
     val list = LocalFolderApps.current[app.cls].orEmpty().take(9)
+    val iconShape = LocalIconShape.current
     val minis by produceState(emptyList<ImageBitmap>(), list.map { it.key }) {
         value = list.map { IconCache.get(ctx, it) }
     }
     val mini = size * 0.25f
     Box(
-        Modifier.size(size).clip(SquircleShape)
+        Modifier.size(size).clip(iconShape)
             .background(Color(0xFF3A3A3F).copy(.55f))
             .background(Brush.verticalGradient(listOf(Color.White.copy(.26f), Color.White.copy(.05f))))
-            .border(0.8.dp, Brush.verticalGradient(listOf(Color.White.copy(.5f), Color.White.copy(.08f))), SquircleShape)
+            .border(0.8.dp, Brush.verticalGradient(listOf(Color.White.copy(.5f), Color.White.copy(.08f))), iconShape)
             .padding(size * 0.1f),
     ) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
@@ -971,12 +1102,16 @@ fun AppIcon(
         if (!folder && value == null) value = IconCache.get(ctx, app)
     }
     val edit = LocalEditMode.current
+    val removing = app.key in LocalRemovingApps.current
     val jig = LocalJiggle.current
     val lbl = LocalLabel.current
     val ph = remember(app.key) { if (app.key.hashCode() and 1 == 0) 1f else -1.2f }
     var pressed by remember { mutableStateOf(false) }
     val s = animateFloatAsState(
         if (pressed) 0.88f else 1f, spring(dampingRatio = 0.6f, stiffness = 600f), label = "press",
+    )
+    val exitProgress = animateFloatAsState(
+        if (removing) 0f else 1f, tween(280), label = "appHide",
     )
     val tap by rememberUpdatedState(onClick)
     val hold by rememberUpdatedState(onLong)
@@ -989,8 +1124,9 @@ fun AppIcon(
         modifier
             .onGloballyPositioned { rectRef[0] = it.boundsInRoot(); bounds?.put(app.key, it.boundsInRoot()) }
             .graphicsLayer {
-                scaleX = s.value; scaleY = s.value
-                alpha = if (hidden) 0f else 1f
+                val exitScale = 0.72f + 0.28f * exitProgress.value
+                scaleX = s.value * exitScale; scaleY = s.value * exitScale
+                alpha = if (hidden) 0f else exitProgress.value
                 if (edit) rotationZ = jig.value * 1.8f * ph
             }
             .pointerInput(app.key) {
@@ -1035,7 +1171,7 @@ fun AppIcon(
                 FolderIcon(app, size)
             } else if (b != null) {
                 // bitmap sudah squircle + anti-alias -> tidak perlu clip per ikon (lebih ringan saat scroll)
-                Image(b, null, Modifier.fillMaxSize(), filterQuality = FilterQuality.Medium)
+                Image(b, null, Modifier.fillMaxSize().clip(LocalIconShape.current), filterQuality = FilterQuality.Medium)
             } else {
                 Box(Modifier.fillMaxSize().clip(SquircleShape).background(Color.White.copy(.10f)))
             }
@@ -1045,7 +1181,7 @@ fun AppIcon(
                         .background(Color(0xFF6E6E73)).border(1.dp, Color.White.copy(.6f), CircleShape)
                         .clickable { badge() },
                     contentAlignment = Alignment.Center,
-                ) { Text("−", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+                ) { ModernGlyph("minus", Color.White, 13.dp) }
             }
         }
         if (label) {
@@ -1101,6 +1237,32 @@ fun AppMenu(app: AppInfo, actions: List<MenuAction>, onDismiss: () -> Unit) {
 }
 
 @Composable
+private fun ModernGlyph(kind: String, color: Color, size: Dp) {
+    Canvas(Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val sw = (w * 0.11f).coerceAtLeast(1.6.dp.toPx())
+        val cap = androidx.compose.ui.graphics.StrokeCap.Round
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) {
+            drawLine(color, Offset(x1 * w, y1 * h), Offset(x2 * w, y2 * h), sw, cap)
+        }
+        when (kind) {
+            "check" -> { line(.14f,.53f,.40f,.78f); line(.40f,.78f,.88f,.22f) }
+            "close" -> { line(.22f,.22f,.78f,.78f); line(.78f,.22f,.22f,.78f) }
+            "minus" -> line(.18f,.5f,.82f,.5f)
+            else -> { line(.5f,.15f,.5f,.85f); line(.15f,.5f,.85f,.5f) }
+        }
+    }
+}
+
+@Composable
+private fun BarIconPill(kind: String, onClick: () -> Unit) {
+    Box(Modifier.size(38.dp).glass(CircleShape, 0.2f).clickable { onClick() }, contentAlignment = Alignment.Center) {
+        ModernGlyph(kind, Color.White, 17.dp)
+    }
+}
+
+@Composable
 private fun BarPill(label: String, onClick: () -> Unit) {
     Box(
         Modifier.height(34.dp).glass(RoundedCornerShape(17.dp), 0.2f).clickable { onClick() }.padding(horizontal = 16.dp),
@@ -1108,14 +1270,14 @@ private fun BarPill(label: String, onClick: () -> Unit) {
     ) { Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
 }
 
-/** Bilah mode edit: ＋ (widget / folder), Pengaturan, Selesai. */
+/** Bilah mode edit: tombol tambah (widget / folder), Pengaturan, Selesai. */
 @Composable
 fun EditBar(onAdd: () -> Unit, onSettings: () -> Unit, onDone: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BarPill("＋", onAdd)
+        BarIconPill("plus", onAdd)
         Spacer(Modifier.width(8.dp))
         BarPill("Pengaturan", onSettings)
         Spacer(Modifier.weight(1f))
@@ -1141,8 +1303,22 @@ fun AddMenu(onWidget: () -> Unit, onFolder: () -> Unit, onClose: () -> Unit) {
                 .noRipple {}
                 .padding(vertical = 6.dp)
         ) {
-            MenuItem("Tambah widget", onClick = onWidget)
-            MenuItem("Folder baru", onClick = onFolder)
+            Row(
+                Modifier.fillMaxWidth().clickable(onClick = onWidget).padding(horizontal = 16.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ModernGlyph("widgets", Color(0xFF0A84FF), 18.dp)
+                Spacer(Modifier.width(12.dp))
+                Text("Tambah widget", color = Color.White, fontSize = 15.sp)
+            }
+            Row(
+                Modifier.fillMaxWidth().clickable(onClick = onFolder).padding(horizontal = 16.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ModernGlyph("folder", Color(0xFF0A84FF), 18.dp)
+                Spacer(Modifier.width(12.dp))
+                Text("Folder baru", color = Color.White, fontSize = 15.sp)
+            }
         }
     }
 }
@@ -1245,7 +1421,7 @@ fun FolderEditor(candidates: List<AppInfo>, onCreate: (String, List<String>) -> 
                                 .background(if (on) Color(0xFF0A84FF) else Color.Transparent)
                                 .border(1.5.dp, if (on) Color(0xFF0A84FF) else Color.White.copy(.5f), CircleShape),
                             contentAlignment = Alignment.Center,
-                        ) { if (on) Text("✓", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                        ) { if (on) ModernGlyph("check", Color.White, 13.dp) }
                     }
                 }
             }
@@ -1276,13 +1452,13 @@ fun FolderChooser(
             Modifier.width(280.dp).popupGlass(RoundedCornerShape(28.dp), 0.94f).noRipple {}.padding(vertical = 10.dp)
         ) {
             Text(
-                "Masukkan ${app.label} ke…", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                "Masukkan ${app.label} ke...", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(16.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                 folders.forEach { f -> MenuItem(f.name) { onPick(f) } }
             }
-            MenuItem("＋ Folder baru", Color(0xFF0A84FF), onNew)
+            Row(Modifier.fillMaxWidth().clickable { onNew() }.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) { ModernGlyph("plus", Color(0xFF0A84FF), 16.dp); Spacer(Modifier.width(10.dp)); Text("Folder baru", color = Color(0xFF0A84FF), fontSize = 16.sp) }
         }
     }
 }

@@ -57,6 +57,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -350,24 +359,38 @@ private fun Pill(label: String, onClick: () -> Unit) {
 @Composable
 fun WidgetFrame(
     item: WidgetItem, areaW: Float, areaH: Float, edit: Boolean,
-    ctl: WidgetController, onStyle: (WidgetItem) -> Unit,
+    ctl: WidgetController, onStyle: (WidgetItem) -> Unit, onPageMove: (Int) -> Unit = {},
 ) {
     val dens = LocalDensity.current.density
     var live by remember(item) { mutableStateOf(item) }
+    var dragging by remember(item.uid) { mutableStateOf(false) }
     val shape = RoundedCornerShape(22.dp)
     val canCfg = remember(item.appWidgetId) { item.kind == "sys" && ctl.canReconfigure(item) }
     val w = live.w.coerceIn(90f, maxOf(areaW, 90f))
     val h = live.h.coerceIn(64f, 900f)
-    val x = live.x.coerceIn(0f, maxOf(areaW - w, 0f))
+    val x = if (dragging) live.x.coerceIn(-w * 0.6f, areaW - w * 0.4f) else live.x.coerceIn(0f, maxOf(areaW - w, 0f))
     val y = live.y.coerceIn(0f, maxOf(areaH - h, 0f))
+    // Posisi mengikuti jari tanpa jeda saat diseret, lalu kembali halus dengan pegas saat dilepas.
+    val settledX by animateFloatAsState(
+        targetValue = x,
+        animationSpec = spring(dampingRatio = 0.86f, stiffness = 300f),
+        label = "widgetSettleX",
+    )
+    val settledY by animateFloatAsState(
+        targetValue = y,
+        animationSpec = spring(dampingRatio = 0.86f, stiffness = 300f),
+        label = "widgetSettleY",
+    )
+    val displayX = if (dragging) x else settledX
+    val displayY = if (dragging) y else settledY
     // animasi muncul (pegas) saat widget baru ditambahkan
     val appear = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(Unit) {
-        appear.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 320f))
+        appear.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 260f))
     }
 
     Box(
-        Modifier.offset { IntOffset((x * dens).roundToInt(), (y * dens).roundToInt()) }.size(w.dp, h.dp)
+        Modifier.offset { IntOffset((displayX * dens).roundToInt(), (displayY * dens).roundToInt()) }.size(w.dp, h.dp)
             .graphicsLayer {
                 val a = appear.value
                 scaleX = 0.8f + 0.2f * a
@@ -383,12 +406,28 @@ fun WidgetFrame(
                     .border(1.5.dp, Color.White.copy(.85f), shape)
                     .pointerInput(item.uid) {
                         detectDragGestures(
-                            onDragEnd = { ctl.update(live) },
-                            onDragCancel = { ctl.update(live) },
+                            onDragStart = { dragging = true },
+                            onDragEnd = {
+                                dragging = false
+                                // seret melewati tepi kiri/kanan = pindah ke halaman sebelah
+                                val cx = live.x + live.w / 2f
+                                val np = when {
+                                    cx < 0f -> item.page - 1
+                                    cx > areaW -> item.page + 1
+                                    else -> item.page
+                                }.coerceAtLeast(0)
+                                val maxX = maxOf(areaW - live.w, 0f)
+                                if (np != item.page) {
+                                    val moved = live.copy(page = np, x = if (np > item.page) 0f else maxX)
+                                    ctl.update(moved)
+                                    onPageMove(np)
+                                } else ctl.update(live.copy(x = live.x.coerceIn(0f, maxX)))
+                            },
+                            onDragCancel = { dragging = false; ctl.update(live.copy(x = live.x.coerceIn(0f, maxOf(areaW - live.w, 0f)))) },
                         ) { change, drag ->
                             change.consume()
                             live = live.copy(
-                                x = (live.x + drag.x / dens).coerceIn(0f, maxOf(areaW - live.w, 0f)),
+                                x = (live.x + drag.x / dens).coerceIn(-live.w * 0.6f, areaW - live.w * 0.4f),
                                 y = (live.y + drag.y / dens).coerceIn(0f, maxOf(areaH - live.h, 0f)),
                             )
                         }
@@ -399,14 +438,14 @@ fun WidgetFrame(
                 Modifier.align(Alignment.TopStart).padding(6.dp).size(28.dp).clip(CircleShape)
                     .background(Color(0xFFFF453A)).clickable { ctl.remove(item) },
                 contentAlignment = Alignment.Center,
-            ) { Text2("✕", size = 13, weight = FontWeight.Bold) }
+            ) { Icon(Icons.Filled.Close, contentDescription = "Hapus widget", tint = Color.White, modifier = Modifier.size(15.dp)) }
             // konfigurasi ulang widget sistem (bila didukung)
             if (canCfg) {
                 Box(
                     Modifier.align(Alignment.BottomStart).padding(6.dp).size(30.dp).clip(CircleShape)
                         .background(Color.White.copy(.92f)).clickable { ctl.reconfigure(item) },
                     contentAlignment = Alignment.Center,
-                ) { Text2("⚙", size = 15, color = Color.Black) }
+                ) { Icon(Icons.Filled.Settings, contentDescription = "Pengaturan widget", tint = Color.Black, modifier = Modifier.size(17.dp)) }
             }
             // ganti foto (widget Foto)
             if (item.kind == "photo") {
@@ -415,7 +454,7 @@ fun WidgetFrame(
                     Modifier.align(Alignment.BottomStart).padding(6.dp).size(30.dp).clip(CircleShape)
                         .background(Color.White.copy(.92f)).clickable { pick() },
                     contentAlignment = Alignment.Center,
-                ) { Text2("🖼", size = 14, color = Color.Black) }
+                ) { Text2("Foto", size = 10, color = Color.Black) }
             }
             // gaya (widget Hiono, kecuali Foto)
             if (item.kind != "sys" && item.kind != "photo") {
@@ -423,7 +462,7 @@ fun WidgetFrame(
                     Modifier.align(Alignment.TopEnd).padding(6.dp).size(28.dp).clip(CircleShape)
                         .background(Color.White.copy(.92f)).clickable { onStyle(live) },
                     contentAlignment = Alignment.Center,
-                ) { Text2("✎", size = 14, color = Color.Black) }
+                ) { Icon(Icons.Filled.Edit, contentDescription = "Ubah gaya widget", tint = Color.Black, modifier = Modifier.size(16.dp)) }
             }
             // ubah ukuran
             Box(
@@ -756,7 +795,7 @@ private fun TodoWidget(item: WidgetItem, ctl: WidgetController) {
                                     rows = rows.mapIndexed { n, r -> if (n == i) (!r.first to r.second) else r }
                                 },
                             contentAlignment = Alignment.Center,
-                        ) { if (done) Text2("✓", size = 12, weight = FontWeight.Bold) }
+                        ) { if (done) Icon(Icons.Filled.Check, contentDescription = "Selesai", tint = Color.White, modifier = Modifier.size(13.dp)) }
                         Spacer(Modifier.width(10.dp))
                         BasicTextField(
                             value = row.second,
@@ -771,17 +810,21 @@ private fun TodoWidget(item: WidgetItem, ctl: WidgetController) {
                             cursorBrush = SolidColor(c),
                             modifier = Modifier.weight(1f),
                         )
-                        Text2(
-                            "✕", Modifier.clickable { rows = rows.filterIndexed { n, _ -> n != i } }.padding(6.dp),
-                            12, color = c.copy(alpha = .5f),
+                        Icon(
+                            Icons.Filled.Close, contentDescription = "Hapus tugas",
+                            modifier = Modifier.clickable { rows = rows.filterIndexed { n, _ -> n != i } }.padding(6.dp).size(15.dp),
+                            tint = c.copy(alpha = .55f),
                         )
                     }
                 }
             }
-            Text2(
-                "＋ Tambah tugas", Modifier.clickable { rows = rows + (false to "") }.padding(vertical = 6.dp),
-                13, color = c.copy(alpha = .85f),
-            )
+            Row(
+                Modifier.clickable { rows = rows + (false to "") }.padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = c.copy(alpha = .85f))
+                Text2("Tambah tugas", size = 13, color = c.copy(alpha = .85f))
+            }
         }
     }
 }
@@ -823,9 +866,9 @@ private fun PhotoWidget(item: WidgetItem, ctl: WidgetController) {
         if (b != null) {
             Image(b, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
-            Text2(
-                "🖼\nKetuk untuk memilih foto", size = 13, color = Color.White.copy(.7f), align = TextAlign.Center,
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text2("Ketuk untuk memilih foto", size = 13, color = Color.White.copy(.7f), align = TextAlign.Center)
+            }
         }
     }
 }
@@ -939,7 +982,7 @@ private fun PickRow(title: String, sub: String, img: ImageBitmap?, onClick: () -
             Text2(title, size = 15, weight = FontWeight.Medium)
             Text2(sub, size = 12, color = Color.White.copy(.65f))
         }
-        Text2("＋", size = 20, color = Color.White.copy(.8f))
+        Icon(Icons.Filled.Add, contentDescription = "Tambah widget", modifier = Modifier.size(22.dp), tint = Color.White.copy(.8f))
     }
 }
 
