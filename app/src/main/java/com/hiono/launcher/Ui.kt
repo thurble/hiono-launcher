@@ -769,12 +769,14 @@ fun IconGrid(
                     row.forEach { a ->
                         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                             if (a != null) {
-                                AppIcon(
-                                    app = a, size = icon, label = cfg.showLabel,
-                                    onClick = { onLaunch(a) }, onLong = {},
-                                    bounds = bounds, hidden = dragKey == a.key,
-                                    onDragStart = { pos -> onHold(a, pos) }, badge = { onBadge(a) },
-                                )
+                                key(a.key) {
+                                    AppIcon(
+                                        app = a, size = icon, label = cfg.showLabel,
+                                        onClick = { onLaunch(a) }, onLong = {},
+                                        bounds = bounds, hidden = dragKey == a.key,
+                                        onDragStart = { pos -> onHold(a, pos) }, badge = { onBadge(a) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -800,13 +802,15 @@ fun DockBar(
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
         dock.forEach { a ->
-            AppIcon(
-                app = a, size = cfg.dockIcon.dp, label = false,
-                onClick = { onLaunch(a) }, onLong = { onLong(a) },
-                bounds = bounds, hidden = dragKey == a.key,
-                onDragStart = onHold?.let { h -> { pos: Offset -> h(a, pos) } },
-                badge = { onLong(a) },
-            )
+            key(a.key) {
+                AppIcon(
+                    app = a, size = cfg.dockIcon.dp, label = false,
+                    onClick = { onLaunch(a) }, onLong = { onLong(a) },
+                    bounds = bounds, hidden = dragKey == a.key,
+                    onDragStart = onHold?.let { h -> { pos: Offset -> h(a, pos) } },
+                    badge = { onLong(a) },
+                )
+            }
         }
     }
 }
