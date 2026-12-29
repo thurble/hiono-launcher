@@ -50,20 +50,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Android 11+ menyimpan alasan proses sebelumnya keluar, termasuk crash, ANR, dan low memory. */
+    /** Ambil alasan DAN stack trace dari proses Hiono terakhir; jangan salah membaca crash lama. */
     private fun inspectPreviousExit() {
         if (Build.VERSION.SDK_INT < 30) return
         val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
         val exit = runCatching {
-            am.getHistoricalProcessExitReasons(packageName, 0, 8)
-                .firstOrNull { it.reason in setOf(
-                    ApplicationExitInfo.REASON_CRASH,
-                    ApplicationExitInfo.REASON_CRASH_NATIVE,
-                    ApplicationExitInfo.REASON_ANR,
-                    ApplicationExitInfo.REASON_LOW_MEMORY,
-                    ApplicationExitInfo.REASON_SIGNALED,
-                    ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE,
-                ) }
+            // Riwayat diurutkan dari yang paling baru. Hanya periksa proses terakhir.
+            am.getHistoricalProcessExitReasons(packageName, 0, 1).firstOrNull()
         }.getOrNull() ?: return
         val reason = when (exit.reason) {
             ApplicationExitInfo.REASON_CRASH -> "Java/Kotlin crash"
@@ -72,20 +65,27 @@ class MainActivity : ComponentActivity() {
             ApplicationExitInfo.REASON_LOW_MEMORY -> "Dihentikan karena RAM rendah"
             ApplicationExitInfo.REASON_SIGNALED -> "Proses dihentikan sinyal sistem"
             ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "Pemakaian resource berlebihan"
-            else -> "Keluar tidak normal"
+            else -> return
         }
-        val description = exit.description ?: ""
-        val summary = "$reason · status=${exit.status} · $description"
-        getSharedPreferences("hiono_diagnostics", MODE_PRIVATE).edit()
+        val trace = runCatching {
+            exit.traceInputStream?.bufferedReader()?.use { it.readText().take(16000) }.orEmpty()
+        }.getOrDefault("")
+        val summary = "$reason · status=${exit.status} · ${exit.description.orEmpty()}"
+        val prefs = getSharedPreferences("hiono_diagnostics", MODE_PRIVATE)
+        prefs.edit()
             .putString("last_abnormal_exit", summary)
+            .putString("last_crash_trace", trace)
             .putLong("last_abnormal_exit_time", exit.timestamp)
             .apply()
-        android.util.Log.w("HionoExitDiagnostics", summary)
-        // Beri tahu sekali saat launcher dibuka lagi; pengguna tidak perlu mencari logcat.
-        val prefs = getSharedPreferences("hiono_diagnostics", MODE_PRIVATE)
+        android.util.Log.e("HionoExitDiagnostics", "$summary\\n$trace")
         val shown = prefs.getLong("shown_exit_time", 0L)
         if (shown != exit.timestamp && System.currentTimeMillis() - exit.timestamp < 24L * 60L * 60L * 1000L) {
-            Toast.makeText(this, "Pemeriksaan Hiono: $reason", Toast.LENGTH_LONG).show()
+            val firstError = trace.lineSequence().firstOrNull {
+                it.contains("Exception") || it.contains("Error")
+            }?.take(100).orEmpty()
+            val message = if (firstError.isNotBlank()) "Pemeriksaan Hiono: $firstError"
+                else "Pemeriksaan Hiono: $reason (detail tersimpan)"
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
             prefs.edit().putLong("shown_exit_time", exit.timestamp).apply()
         }
     }
