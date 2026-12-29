@@ -30,6 +30,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -127,7 +130,7 @@ fun SettingsScreen(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(selectedCategory ?: "Pengaturan", color = Color(0xFF243247), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (selectedCategory == null) "Hiono Launcher · by devnsepele" else "Pengaturan Hiono", color = Color(0xFF53657B).copy(.82f), fontSize = 12.sp)
+                    Text(if (selectedCategory == null) "Hiono Launcher - by devnsepele" else "Pengaturan Hiono", color = Color(0xFF53657B).copy(.82f), fontSize = 12.sp)
                 }
                 Box(
                     Modifier.height(36.dp).settingsGlass(RoundedCornerShape(18.dp)).clickable { if (selectedCategory != null) selectedCategory = null else onClose() }
@@ -415,7 +418,7 @@ private fun LockScreenPreview(onClose: () -> Unit) {
                 Text("PIN, sidik jari, dan keamanan tetap ditangani sistem OPPO.", color = Color.White.copy(.9f), fontSize = 13.sp)
             }
             Spacer(Modifier.weight(1f))
-            Text("Tampilan contoh · bukan layar kunci aktif", color = Color.White.copy(.8f), fontSize = 12.sp)
+            Text("Tampilan contoh - bukan layar kunci aktif", color = Color.White.copy(.8f), fontSize = 12.sp)
             Spacer(Modifier.height(14.dp))
             Box(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp))
                 .background(Color.White.copy(.34f)).border(1.dp, Color.White.copy(.5f), RoundedCornerShape(23.dp)).clickable { onClose() }, contentAlignment = Alignment.Center) {
@@ -453,7 +456,7 @@ private fun MultitaskingPreview(onClose: () -> Unit) {
                 }
             }
             Spacer(Modifier.weight(1f))
-            Text("Contoh visual · Recent Apps asli tetap dikendalikan ColorOS", color = Color.White.copy(.9f), fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Text("Contoh visual - Recent Apps asli tetap dikendalikan ColorOS", color = Color.White.copy(.9f), fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -579,7 +582,7 @@ fun ActionRow(title: String, sub: String, onClick: () -> Unit) {
             Text(title, color = Color(0xFF243B55), fontSize = 15.sp)
             Text(sub, color = Color(0xFF526B86), fontSize = 12.sp)
         }
-        Text("›", color = Color.White.copy(.6f), fontSize = 22.sp)
+        Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Color.White.copy(.6f), modifier = Modifier.size(20.dp))
     }
 }
 
