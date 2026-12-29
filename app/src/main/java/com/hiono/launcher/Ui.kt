@@ -6,8 +6,6 @@ import android.app.Activity
 import android.os.Build
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -198,6 +196,8 @@ fun HionoApp(
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx) }
     var cfg by remember { mutableStateOf(prefs.cfg()) }
+    val popupThemePrefs = remember { ctx.getSharedPreferences("hiono_popup_ui", 0) }
+    var popupDark by remember { mutableStateOf(popupThemePrefs.getBoolean("dark", false)) }
     var showSettings by remember { mutableStateOf(false) }
     var showPicker by remember { mutableStateOf(false) }
     var styleItem by remember { mutableStateOf<WidgetItem?>(null) }
@@ -389,6 +389,10 @@ fun HionoApp(
             onLaunch = open, onMenu = { menuApp = it },
             onDock = { saveDock(it) }, onReorder = { a, b -> reorder(a, b) }, modifier = lay,
         )
+        // Lapisan opak mencegah teks ikon home tembus popup pada Android 7–11.
+        if (popup) {
+            Box(Modifier.fillMaxSize().background(if (popupDark) Color(0xFF10151D) else Color(0xFFF1F6FC)))
+        }
         if (drawerVisible) DrawerLayer(visible, { pAnim.value }, true, cfg, blurOn, { setDrawer(false) }, open) { menuApp = it }
         AnimatedVisibility(
             visible = edit && !drawerVisible,
@@ -464,7 +468,8 @@ fun HionoApp(
             exit = fadeOut(tween(160)) + scaleOut(targetScale = 0.985f, animationSpec = tween(160)),
         ) {
             SettingsScreen(
-                cfg = cfg, tick = tick,
+                cfg = cfg, tick = tick, popupDark = popupDark,
+                onPopupDark = { popupDark = it; popupThemePrefs.edit().putBoolean("dark", it).apply() },
                 onCfg = { cfg = it; prefs.save(it) },
                 onBgPicked = { bgVer++; cfg = cfg.copy(clockStyle = "image").also { prefs.save(it) } },
                 onClearBg = {
