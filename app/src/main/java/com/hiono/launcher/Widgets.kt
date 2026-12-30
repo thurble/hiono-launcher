@@ -59,12 +59,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -445,16 +439,16 @@ fun WidgetFrame(
             // hapus
             Box(
                 Modifier.align(Alignment.TopStart).padding(6.dp).size(28.dp).clip(CircleShape)
-                    .background(Color(0xFF48484A)).border(1.dp, Color.White.copy(.6f), CircleShape).clickable { ctl.remove(item) },
+                    .background(Color(0xF2E5E5EA)).clickable { ctl.remove(item) },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.Close, contentDescription = "Hapus widget", tint = Color.White, modifier = Modifier.size(15.dp)) }
+            ) { Icon(HionoIcons.Close, contentDescription = "Hapus widget", tint = Color(0xFF1C1C1E), modifier = Modifier.size(15.dp)) }
             // konfigurasi ulang widget sistem (bila didukung)
             if (canCfg) {
                 Box(
                     Modifier.align(Alignment.BottomStart).padding(6.dp).size(30.dp).clip(CircleShape)
                         .background(Color.White.copy(.92f)).clickable { ctl.reconfigure(item) },
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Filled.Settings, contentDescription = "Pengaturan widget", tint = Color.Black, modifier = Modifier.size(17.dp)) }
+                ) { Icon(HionoIcons.Settings, contentDescription = "Pengaturan widget", tint = Color.Black, modifier = Modifier.size(17.dp)) }
             }
             // ganti foto (widget Foto)
             if (item.kind == "photo") {
@@ -467,11 +461,11 @@ fun WidgetFrame(
             }
             // gaya (widget Hiono, kecuali Foto)
             if (item.kind != "sys" && item.kind != "photo") {
-                Box(
+                if (item.kind != "banner") Box(
                     Modifier.align(Alignment.TopEnd).padding(6.dp).size(28.dp).clip(CircleShape)
                         .background(Color.White.copy(.92f)).clickable { onStyle(live) },
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Filled.Edit, contentDescription = "Ubah gaya widget", tint = Color.Black, modifier = Modifier.size(16.dp)) }
+                ) { Icon(HionoIcons.Edit, contentDescription = "Ubah gaya widget", tint = Color.Black, modifier = Modifier.size(16.dp)) }
             }
             // ubah ukuran
             Box(
@@ -491,12 +485,7 @@ fun WidgetFrame(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                androidx.compose.foundation.Canvas(Modifier.size(12.dp)) {
-                    val w = size.width
-                    drawLine(Color.Black, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(w, w), 2.dp.toPx())
-                    drawLine(Color.Black, androidx.compose.ui.geometry.Offset(w, w / 4), androidx.compose.ui.geometry.Offset(w, w), 2.dp.toPx())
-                    drawLine(Color.Black, androidx.compose.ui.geometry.Offset(w / 4, w), androidx.compose.ui.geometry.Offset(w, w), 2.dp.toPx())
-                }
+                androidx.compose.material3.Icon(HionoIcons.of("resize"), null, tint = Color.Black, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -821,7 +810,7 @@ private fun TodoWidget(item: WidgetItem, ctl: WidgetController) {
                                     rows = rows.mapIndexed { n, r -> if (n == i) (!r.first to r.second) else r }
                                 },
                             contentAlignment = Alignment.Center,
-                        ) { if (done) Icon(Icons.Filled.Check, contentDescription = "Selesai", tint = if (c.luminance() > 0.5f) Color.Black else Color.White, modifier = Modifier.size(13.dp)) }
+                        ) { if (done) Icon(HionoIcons.Check, contentDescription = "Selesai", tint = if (c.luminance() > 0.5f) Color.Black else Color.White, modifier = Modifier.size(13.dp)) }
                         Spacer(Modifier.width(10.dp))
                         BasicTextField(
                             value = row.second,
@@ -837,7 +826,7 @@ private fun TodoWidget(item: WidgetItem, ctl: WidgetController) {
                             modifier = Modifier.weight(1f),
                         )
                         Icon(
-                            Icons.Filled.Close, contentDescription = "Hapus tugas",
+                            HionoIcons.Close, contentDescription = "Hapus tugas",
                             modifier = Modifier.clickable { rows = rows.filterIndexed { n, _ -> n != i } }.padding(6.dp).size(15.dp),
                             tint = c.copy(alpha = .55f),
                         )
@@ -848,7 +837,7 @@ private fun TodoWidget(item: WidgetItem, ctl: WidgetController) {
                 Modifier.clickable { rows = rows + (false to "") }.padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = c.copy(alpha = .85f))
+                Icon(HionoIcons.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = c.copy(alpha = .85f))
                 Text2("Tambah tugas", size = 13, color = c.copy(alpha = .85f))
             }
         }
@@ -1008,7 +997,7 @@ private fun PickRow(title: String, sub: String, img: ImageBitmap?, onClick: () -
             Text2(title, size = 15, weight = FontWeight.Medium, color = themeText())
             Text2(sub, size = 12, color = themeSub())
         }
-        Icon(Icons.Filled.Add, contentDescription = "Tambah widget", modifier = Modifier.size(22.dp), tint = themeText().copy(.8f))
+        Icon(HionoIcons.Add, contentDescription = "Tambah widget", modifier = Modifier.size(22.dp), tint = themeText().copy(.8f))
     }
 }
 

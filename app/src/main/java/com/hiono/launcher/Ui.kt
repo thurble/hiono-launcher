@@ -25,9 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -1120,7 +1117,7 @@ fun ClockCard(cfg: Cfg, bg: ImageBitmap?, edit: Boolean, onSettings: () -> Unit,
                     .background(Color.Black.copy(.32f)).clickable { onSettings() },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Default.Settings, "Pengaturan", tint = Color.White, modifier = Modifier.size(20.dp))
+                Icon(HionoIcons.Settings, "Pengaturan", tint = Color.White, modifier = Modifier.size(20.dp))
             }
         }
     }
@@ -1158,7 +1155,7 @@ fun DrawerLayer(
                 },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Default.Search, null, tint = Color.White.copy(.8f), modifier = Modifier.size(20.dp))
+            Icon(HionoIcons.Search, null, tint = Color.White.copy(.8f), modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
             BasicTextField(
                 value = q, onValueChange = { q = it }, singleLine = true,
@@ -1393,21 +1390,7 @@ fun AppMenu(app: AppInfo, actions: List<MenuAction>, onDismiss: () -> Unit) {
 
 @Composable
 private fun ModernGlyph(kind: String, color: Color, size: Dp) {
-    Canvas(Modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val sw = (w * 0.11f).coerceAtLeast(1.6.dp.toPx())
-        val cap = androidx.compose.ui.graphics.StrokeCap.Round
-        fun line(x1: Float, y1: Float, x2: Float, y2: Float) {
-            drawLine(color, Offset(x1 * w, y1 * h), Offset(x2 * w, y2 * h), sw, cap)
-        }
-        when (kind) {
-            "check" -> { line(.14f,.53f,.40f,.78f); line(.40f,.78f,.88f,.22f) }
-            "close" -> { line(.22f,.22f,.78f,.78f); line(.78f,.22f,.22f,.78f) }
-            "minus" -> line(.18f,.5f,.82f,.5f)
-            else -> { line(.5f,.15f,.5f,.85f); line(.15f,.5f,.85f,.5f) }
-        }
-    }
+    androidx.compose.material3.Icon(HionoIcons.of(if (kind == "add") "plus" else kind), null, tint = color, modifier = Modifier.size(size))
 }
 
 @Composable
@@ -1656,36 +1639,5 @@ private fun MenuSymbol(text: String, color: Color) {
         text.startsWith("Copot") || text.startsWith("Hapus") -> "trash"
         else -> return
     }
-    Canvas(Modifier.size(18.dp)) {
-        val w = size.width
-        val st = androidx.compose.ui.graphics.drawscope.Stroke(1.6.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-        fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
-            drawLine(color, Offset(x1 * w, y1 * w), Offset(x2 * w, y2 * w), st.width, st.cap)
-        when (kind) {
-            "info" -> { drawCircle(color, w * .45f, style = st); line(.5f, .45f, .5f, .72f); line(.5f, .28f, .5f, .29f) }
-            "pin" -> {
-                line(.3f, .12f, .7f, .12f); line(.36f, .12f, .36f, .45f); line(.64f, .12f, .64f, .45f)
-                line(.36f, .45f, .22f, .62f); line(.64f, .45f, .78f, .62f); line(.22f, .62f, .78f, .62f); line(.5f, .62f, .5f, .92f)
-            }
-            "folder" -> {
-                line(.08f, .2f, .38f, .2f); line(.38f, .2f, .48f, .32f); line(.48f, .32f, .92f, .32f)
-                line(.92f, .32f, .92f, .82f); line(.92f, .82f, .08f, .82f); line(.08f, .82f, .08f, .2f)
-            }
-            "hide" -> {
-                val eye = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(w * .04f, w * .5f)
-                    quadraticBezierTo(w * .5f, w * .02f, w * .96f, w * .5f)
-                    quadraticBezierTo(w * .5f, w * .98f, w * .04f, w * .5f)
-                    close()
-                }
-                drawPath(eye, color, style = st)
-                drawCircle(color, w * .13f)
-                line(.16f, .9f, .84f, .1f)
-            }
-            else -> {
-                line(.14f, .24f, .86f, .24f); line(.38f, .1f, .62f, .1f); line(.24f, .24f, .3f, .9f)
-                line(.3f, .9f, .7f, .9f); line(.7f, .9f, .76f, .24f); line(.42f, .42f, .43f, .74f); line(.58f, .42f, .57f, .74f)
-            }
-        }
-    }
+    androidx.compose.material3.Icon(HionoIcons.of(kind), null, tint = color, modifier = Modifier.size(19.dp))
 }

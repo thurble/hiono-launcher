@@ -43,7 +43,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -368,20 +367,16 @@ private fun ColumnScope.SettingsList(onSelect: (String) -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
-                            Modifier.size(38.dp).clip(RoundedCornerShape(11.dp))
-                                .background(tFill(if (LocalPopupDark.current) .12f else .07f)),
+                            Modifier.size(32.dp).clip(RoundedCornerShape(8.dp))
+                                .background(categoryColor(kind)),
                             contentAlignment = Alignment.Center,
                         ) { SettingsCategoryIcon(kind) }
                         Spacer(Modifier.width(14.dp))
                         Text(name, color = tText(), fontSize = 16.sp, modifier = Modifier.weight(1f), maxLines = 1)
-                        val chevron = tSub()
-                        androidx.compose.foundation.Canvas(Modifier.size(8.dp, 14.dp)) {
-                            drawLine(chevron, Offset(0f, 0f), Offset(size.width, size.height / 2), 2.dp.toPx())
-                            drawLine(chevron, Offset(size.width, size.height / 2), Offset(0f, size.height), 2.dp.toPx())
-                        }
+                        Chevron()
                     }
                     if (i < items.size - 1) {
-                        Box(Modifier.fillMaxWidth().padding(start = 66.dp).height(0.5.dp).background(tSub().copy(.25f)))
+                        Box(Modifier.fillMaxWidth().padding(start = 60.dp).height(0.5.dp).background(tSub().copy(.25f)))
                     }
                 }
             }
@@ -392,35 +387,7 @@ private fun ColumnScope.SettingsList(onSelect: (String) -> Unit) {
 
 @Composable
 private fun SettingsCategoryIcon(kind: String) {
-    val tint = tText()
-    Canvas(Modifier.size(26.dp)) {
-        val sw = 2.2.dp.toPx()
-        when (kind) {
-            "home" -> {
-                drawLine(tint, Offset(size.width*.12f,size.height*.48f), Offset(size.width*.5f,size.height*.14f), sw, cap=androidx.compose.ui.graphics.StrokeCap.Round)
-                drawLine(tint, Offset(size.width*.5f,size.height*.14f), Offset(size.width*.88f,size.height*.48f), sw, cap=androidx.compose.ui.graphics.StrokeCap.Round)
-                drawRoundRect(tint, Offset(size.width*.22f,size.height*.43f), androidx.compose.ui.geometry.Size(size.width*.56f,size.height*.46f), androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()), style=androidx.compose.ui.graphics.drawscope.Stroke(sw))
-            }
-            "grid" -> for (y in 0..1) for (x in 0..1) drawRoundRect(tint, Offset(size.width*(.12f+x*.42f),size.height*(.12f+y*.42f)), androidx.compose.ui.geometry.Size(size.width*.30f,size.height*.30f), androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()), style=androidx.compose.ui.graphics.drawscope.Stroke(sw))
-            "dock" -> drawRoundRect(tint, Offset(size.width*.08f,size.height*.30f), androidx.compose.ui.geometry.Size(size.width*.84f,size.height*.48f), androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()), style=androidx.compose.ui.graphics.drawscope.Stroke(sw))
-            "clock" -> { drawCircle(tint, radius=size.width*.38f, style=androidx.compose.ui.graphics.drawscope.Stroke(sw)); drawLine(tint, Offset(size.width*.5f,size.height*.5f), Offset(size.width*.5f,size.height*.25f),sw); drawLine(tint, Offset(size.width*.5f,size.height*.5f), Offset(size.width*.70f,size.height*.60f),sw) }
-            "text" -> { for (i in 0..2) drawLine(tint, Offset(size.width*.16f,size.height*(.25f+i*.25f)), Offset(size.width*.84f,size.height*(.25f+i*.25f)),sw, cap=androidx.compose.ui.graphics.StrokeCap.Round) }
-            "lock" -> { drawRoundRect(tint, Offset(size.width*.2f,size.height*.42f), androidx.compose.ui.geometry.Size(size.width*.6f,size.height*.46f), androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()), style=androidx.compose.ui.graphics.drawscope.Stroke(sw)); drawArc(tint, 180f,180f,false,Offset(size.width*.32f,size.height*.12f),androidx.compose.ui.geometry.Size(size.width*.36f,size.height*.55f),style=androidx.compose.ui.graphics.drawscope.Stroke(sw)) }
-            "motion" -> {
-                drawLine(tint, Offset(size.width*.12f,size.height*.5f), Offset(size.width*.88f,size.height*.5f), sw, cap=androidx.compose.ui.graphics.StrokeCap.Round)
-                drawLine(tint, Offset(size.width*.66f,size.height*.26f), Offset(size.width*.88f,size.height*.5f), sw, cap=androidx.compose.ui.graphics.StrokeCap.Round)
-                drawLine(tint, Offset(size.width*.66f,size.height*.74f), Offset(size.width*.88f,size.height*.5f), sw, cap=androidx.compose.ui.graphics.StrokeCap.Round)
-                drawLine(tint, Offset(size.width*.12f,size.height*.28f), Offset(size.width*.34f,size.height*.28f), sw, cap=androidx.compose.ui.graphics.StrokeCap.Round)
-                drawLine(tint, Offset(size.width*.12f,size.height*.72f), Offset(size.width*.34f,size.height*.72f), sw, cap=androidx.compose.ui.graphics.StrokeCap.Round)
-            }
-            "theme" -> { drawCircle(tint, radius=size.width*.38f, style=androidx.compose.ui.graphics.drawscope.Stroke(sw)); drawArc(tint, -90f, 180f, true, Offset(size.width*.12f,size.height*.12f), androidx.compose.ui.geometry.Size(size.width*.76f,size.height*.76f)) }
-            "default" -> { drawCircle(tint, radius=size.width*.38f, style=androidx.compose.ui.graphics.drawscope.Stroke(sw)); drawLine(tint, Offset(size.width*.3f,size.height*.52f), Offset(size.width*.45f,size.height*.66f), sw, cap=androidx.compose.ui.graphics.StrokeCap.Round); drawLine(tint, Offset(size.width*.45f,size.height*.66f), Offset(size.width*.72f,size.height*.36f), sw, cap=androidx.compose.ui.graphics.StrokeCap.Round) }
-            "order" -> { drawLine(tint, Offset(size.width*.16f,size.height*.28f), Offset(size.width*.84f,size.height*.28f), sw, cap=androidx.compose.ui.graphics.StrokeCap.Round); drawLine(tint, Offset(size.width*.16f,size.height*.5f), Offset(size.width*.62f,size.height*.5f), sw, cap=androidx.compose.ui.graphics.StrokeCap.Round); drawLine(tint, Offset(size.width*.16f,size.height*.72f), Offset(size.width*.76f,size.height*.72f), sw, cap=androidx.compose.ui.graphics.StrokeCap.Round) }
-            "hidden" -> { drawOval(tint, Offset(size.width*.08f,size.height*.28f), androidx.compose.ui.geometry.Size(size.width*.84f,size.height*.44f), style=androidx.compose.ui.graphics.drawscope.Stroke(sw)); drawCircle(tint, radius=size.width*.1f, center=Offset(size.width*.5f,size.height*.5f)) }
-            "about" -> { drawCircle(tint, radius=size.width*.38f, style=androidx.compose.ui.graphics.drawscope.Stroke(sw)); drawLine(tint, Offset(size.width*.5f,size.height*.46f), Offset(size.width*.5f,size.height*.7f), sw, cap=androidx.compose.ui.graphics.StrokeCap.Round); drawCircle(tint, radius=size.width*.045f, center=Offset(size.width*.5f,size.height*.31f)) }
-            else -> { drawCircle(tint, radius=size.width*.09f, center=Offset(size.width*.25f,size.height*.5f)); drawCircle(tint, radius=size.width*.09f, center=Offset(size.width*.5f,size.height*.5f)); drawCircle(tint, radius=size.width*.09f, center=Offset(size.width*.75f,size.height*.5f)) }
-        }
-    }
+    androidx.compose.material3.Icon(HionoIcons.of(kind), null, tint = Color.White, modifier = Modifier.size(20.dp))
 }
 
 @Composable
@@ -560,6 +527,8 @@ fun ActionRow(title: String, sub: String, onClick: () -> Unit) {
             Text(title, color = tText(), fontSize = 15.sp)
             Text(sub, color = tSub(), fontSize = 12.sp)
         }
+        Spacer(Modifier.width(10.dp))
+        Chevron()
     }
 }
 
@@ -584,3 +553,25 @@ private fun HiddenRow(app: AppInfo, onShow: () -> Unit) {
         }
     }
 }
+
+@Composable
+private fun Chevron() {
+    androidx.compose.material3.Icon(HionoIcons.of("chevron"), null, tint = tSub().copy(alpha = .7f), modifier = Modifier.size(16.dp))
+}
+
+private fun categoryColor(kind: String): Color = Color(
+    when (kind) {
+        "home" -> 0xFF007AFF
+        "grid" -> 0xFF5856D6
+        "dock" -> 0xFF34C759
+        "clock" -> 0xFFFF9500
+        "text" -> 0xFF8E8E93
+        "lock" -> 0xFFFF3B30
+        "motion" -> 0xFFAF52DE
+        "theme" -> 0xFF32ADE6
+        "default" -> 0xFF30B0C7
+        "order" -> 0xFFA2845E
+        "hidden" -> 0xFFFF2D55
+        else -> 0xFF636366
+    },
+)
