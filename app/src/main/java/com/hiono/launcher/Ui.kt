@@ -416,7 +416,7 @@ fun HionoApp(
     val lay = remember(blurOn) {
         val m = Modifier.graphicsLayer {
             val p = pAnim.value
-            alpha = (1f - p).coerceIn(0f, 1f) * (1f - dimAnim.value)
+            alpha = if (lockShown) 0f else (1f - p).coerceIn(0f, 1f) * (1f - dimAnim.value)
             scaleX = 1f - p * 0.06f
             scaleY = 1f - p * 0.06f
         }
@@ -497,11 +497,13 @@ fun HionoApp(
         }
         openFolder?.let { fid ->
             folders.find { it.id == fid }?.let { f ->
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (menuApp != null) 0f else 1f }) {
                 FolderView(
                     f, folderApps[f.id].orEmpty(), { n -> saveFolders(folders.map { if (it.id == fid) it.copy(name = n) else it }) },
                     { a -> launchApp(ctx, a, LaunchOrigin.take()); openFolder = null },
                     { menuApp = it }, { openFolder = null },
                 )
+                }
             }
         }
         menuApp?.let { app ->
@@ -531,6 +533,9 @@ fun HionoApp(
                 }
             }
             AppMenu(app, acts) { menuApp = null }
+        }
+        LaunchedEffect(lockShown) {
+            if (lockShown) { openFolder = null; menuApp = null; showSettings = false; edit = false; setDrawer(false) }
         }
         SystemPanels(visible)
         if (showAddMenu) {

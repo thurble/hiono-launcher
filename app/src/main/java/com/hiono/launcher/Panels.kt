@@ -33,6 +33,9 @@ import java.util.Locale
 /** Panel yang sedang terbuka: "", "control", atau "recent". */
 var openPanel by mutableStateOf("")
 
+/** true saat layar kunci Hiono sedang tampil. */
+var lockShown by mutableStateOf(false)
+
 private val glass = Color.White.copy(.18f)
 
 private fun Context.open(vararg actions: String) {
@@ -44,13 +47,17 @@ fun SystemPanels(apps: List<AppInfo>) {
     val ctx = LocalContext.current
     val sp = remember { ctx.getSharedPreferences("panels", Context.MODE_PRIVATE) }
     var lockOn by remember { mutableStateOf(sp.getBoolean("lock", true)) }
-    var locked by remember { mutableStateOf(false) }
+    val keyguard = remember { ctx.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager }
     DisposableEffect(Unit) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, i: Intent?) {
+                if (i?.action == Intent.ACTION_SCREEN_ON) {
+                    if (keyguard.isKeyguardLocked) lockShown = false
+                    return
+                }
                 openPanel = ""
-                locked = sp.getBoolean("lock", true)
-                if (locked && Settings.canDrawOverlays(ctx)) runCatching {
+                lockShown = sp.getBoolean("lock", true) && !keyguard.isDeviceSecure
+                if (lockShown && Settings.canDrawOverlays(ctx)) runCatching {
                     ctx.startActivity(
                         Intent(ctx, MainActivity::class.java).addFlags(
                             Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP,
@@ -59,12 +66,12 @@ fun SystemPanels(apps: List<AppInfo>) {
                 }
             }
         }
-        ctx.registerReceiver(receiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        ctx.registerReceiver(receiver, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON) })
         onDispose { ctx.unregisterReceiver(receiver) }
     }
     if (openPanel == "control") Sheet { ControlCenter(lockOn) { lockOn = it; sp.edit().putBoolean("lock", it).apply() } }
     if (openPanel == "recent") Sheet { Recents(apps) }
-    if (locked) LockCover { locked = false }
+    if (lockShown) LockCover { lockShown = false }
 }
 
 @Composable
@@ -133,7 +140,9 @@ private fun ControlCenter(lockOn: Boolean, onLock: (Boolean) -> Unit) {
             }
             Tile("display", "Kecerahan", false, Modifier.weight(1f)) { ctx.open(Settings.ACTION_DISPLAY_SETTINGS) }
         }
-        Tile("lock", if (lockOn) "Layar kunci Hiono aktif" else "Layar kunci Hiono mati", lockOn, Modifier.fillMaxWidth()) { onLock(!lockOn) }
+        val secure = (ctx.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isDeviceSecure
+        val lockText = if (secure) "Layar Hiono jeda: kunci sistem aktif" else if (lockOn) "Layar kunci Hiono aktif" else "Layar kunci Hiono mati"
+        Tile("lock", lockText, lockOn && !secure, Modifier.fillMaxWidth()) { onLock(!lockOn) }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val allowed = Settings.canDrawOverlays(ctx)
             Tile("display", if (allowed) "Izin tampil: aktif" else "Izinkan tampil", allowed, Modifier.weight(1f)) {
@@ -221,7 +230,7 @@ private fun LockCover(onOpen: () -> Unit) {
     val id = Locale("id", "ID")
     Column(
         Modifier.fillMaxSize()
-            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF1B2A4A), Color(0xFF07090F))))
+            .background(Color.Black.copy(.22f))
             .pointerInput(Unit) {
                 var dy = 0f
                 detectVerticalDragGestures(onDragStart = { dy = 0f }, onDragEnd = { if (dy < -120f) onOpen() }) { c, d -> c.consume(); dy += d }
