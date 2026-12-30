@@ -1,52 +1,81 @@
 package com.hiono.launcher
 
-import android.app.usage.UsageStatsManager
 import android.content.*
-import android.hardware.camera2.CameraCharacteristics
-import android.hardware.camera2.CameraManager
-import android.media.AudioManager
+import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
 import android.os.Build
 import android.provider.Settings
+import android.widget.ImageView
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.*
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.File
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-
-/** Panel yang sedang terbuka: "", "control", atau "recent". */
-var openPanel by mutableStateOf("")
 
 /** true saat layar kunci Hiono sedang tampil. */
 var lockShown by mutableStateOf(false)
 
 private val glass = Color.White.copy(.18f)
 
-private fun Context.open(vararg actions: String) {
-    actions.any { a -> runCatching { startActivity(Intent(a).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess }
+private fun prefsLock(c: Context) = c.getSharedPreferences("panels", Context.MODE_PRIVATE)
+private fun hash(pin: String) = MessageDigest.getInstance("SHA-256")
+    .digest("hiono:$pin".toByteArray()).joinToString("") { "%02x".format(it) }
+
+private fun Context.open(intent: Intent) {
+    runCatching { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+fun clockGifFile(ctx: Context) = File(ctx.filesDir, "clock_bg.gif")
+
+/** Banner GIF bergerak (Android 9 ke atas; di bawahnya tampil bingkai pertama). */
+@Composable
+fun GifBanner(key: Any, modifier: Modifier) {
+    val ctx = LocalContext.current
+    if (Build.VERSION.SDK_INT < 28 || !clockGifFile(ctx).exists()) return
+    val drawable = remember(key) {
+        runCatching {
+            ImageDecoder.decodeDrawable(ImageDecoder.createSource(clockGifFile(ctx))) { d, info, _ ->
+                if (info.size.width > 1200) d.setTargetSampleSize(2)
+            }
+        }.getOrNull()
+    } ?: return
+    AndroidView(
+        factory = { ImageView(it).apply { scaleType = ImageView.ScaleType.CENTER_CROP } },
+        update = { it.setImageDrawable(drawable); (drawable as? AnimatedImageDrawable)?.start() },
+        modifier = modifier,
+    )
 }
 
 @Composable
-fun SystemPanels(apps: List<AppInfo>) {
+fun LockScreen() {
     val ctx = LocalContext.current
-    val sp = remember { ctx.getSharedPreferences("panels", Context.MODE_PRIVATE) }
-    var lockOn by remember { mutableStateOf(sp.getBoolean("lock", true)) }
     val keyguard = remember { ctx.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager }
     DisposableEffect(Unit) {
         val receiver = object : BroadcastReceiver() {
@@ -55,196 +84,172 @@ fun SystemPanels(apps: List<AppInfo>) {
                     if (keyguard.isKeyguardLocked) lockShown = false
                     return
                 }
-                openPanel = ""
-                lockShown = sp.getBoolean("lock", true) && !keyguard.isDeviceSecure
-                if (lockShown && Settings.canDrawOverlays(ctx)) runCatching {
-                    ctx.startActivity(
-                        Intent(ctx, MainActivity::class.java).addFlags(
-                            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP,
-                        ),
-                    )
-                }
+                lockShown = prefsLock(ctx).getBoolean("lock", true) && !keyguard.isDeviceSecure
+                if (lockShown && Settings.canDrawOverlays(ctx)) ctx.open(
+                    Intent(ctx, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                )
             }
         }
         ctx.registerReceiver(receiver, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON) })
         onDispose { ctx.unregisterReceiver(receiver) }
     }
-    if (openPanel == "control") Sheet { ControlCenter(lockOn) { lockOn = it; sp.edit().putBoolean("lock", it).apply() } }
-    if (openPanel == "recent") Sheet { Recents(apps) }
-    if (lockShown) LockCover { lockShown = false }
+    if (lockShown) LockCover()
 }
 
 @Composable
-private fun Sheet(content: @Composable ColumnScope.() -> Unit) {
-    BackHandler { openPanel = "" }
-    Column(
-        Modifier.fillMaxSize().background(Color.Black.copy(.72f))
-            .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { openPanel = "" }
-            .windowInsetsPadding(WindowInsets.systemBars).padding(20.dp),
-        verticalArrangement = Arrangement.Center,
-        content = content,
-    )
-}
-
-@Composable
-private fun Tile(icon: String, label: String, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val fg = if (active) Color.Black else Color.White
-    Column(
-        modifier.height(96.dp).clip(RoundedCornerShape(26.dp))
-            .background(if (active) Color.White.copy(.92f) else glass)
-            .border(1.dp, Color.White.copy(.28f), RoundedCornerShape(26.dp)).clickable { onClick() }.padding(14.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Icon(HionoIcons.of(icon), null, tint = fg, modifier = Modifier.size(28.dp))
-        Text(label, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-    }
-}
-
-@Composable
-private fun ControlCenter(lockOn: Boolean, onLock: (Boolean) -> Unit) {
+private fun LockCover() {
     val ctx = LocalContext.current
-    val cam = remember { ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager }
-    val audio = remember { ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
-    var torch by remember { mutableStateOf(false) }
-    DisposableEffect(Unit) {
-        val cb = object : CameraManager.TorchCallback() {
-            override fun onTorchModeChanged(id: String, enabled: Boolean) { torch = enabled }
-        }
-        cam.registerTorchCallback(cb, null)
-        onDispose { cam.unregisterTorchCallback(cb) }
-    }
-    val max = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).toFloat() }
-    var volume by remember { mutableStateOf(audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()) }
-    val q = Build.VERSION.SDK_INT >= 29
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Tile("wifi", "Wi-Fi", false, Modifier.weight(1f)) {
-                ctx.open(if (q) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS)
-            }
-            Tile("data", "Data seluler", false, Modifier.weight(1f)) {
-                ctx.open(if (q) Settings.Panel.ACTION_INTERNET_CONNECTIVITY else Settings.ACTION_WIRELESS_SETTINGS)
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Tile("bluetooth", "Bluetooth", false, Modifier.weight(1f)) { ctx.open(Settings.ACTION_BLUETOOTH_SETTINGS) }
-            Tile("plane", "Mode pesawat", false, Modifier.weight(1f)) { ctx.open(Settings.ACTION_AIRPLANE_MODE_SETTINGS) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Tile("torch", "Senter", torch, Modifier.weight(1f)) {
-                runCatching {
-                    val id = cam.cameraIdList.first {
-                        cam.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-                    }
-                    cam.setTorchMode(id, !torch)
-                }
-            }
-            Tile("display", "Kecerahan", false, Modifier.weight(1f)) { ctx.open(Settings.ACTION_DISPLAY_SETTINGS) }
-        }
-        val secure = (ctx.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isDeviceSecure
-        val lockText = if (secure) "Layar Hiono jeda: kunci sistem aktif" else if (lockOn) "Layar kunci Hiono aktif" else "Layar kunci Hiono mati"
-        Tile("lock", lockText, lockOn && !secure, Modifier.fillMaxWidth()) { onLock(!lockOn) }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            val allowed = Settings.canDrawOverlays(ctx)
-            Tile("display", if (allowed) "Izin tampil: aktif" else "Izinkan tampil", allowed, Modifier.weight(1f)) {
-                openPanel = ""
-                runCatching {
-                    ctx.startActivity(
-                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:${ctx.packageName}"))
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                    )
-                }
-            }
-            Tile("lock", "Kunci bawaan", false, Modifier.weight(1f)) {
-                openPanel = ""
-                ctx.open(Settings.ACTION_SECURITY_SETTINGS)
-            }
-        }
-        Row(
-            Modifier.clip(RoundedCornerShape(26.dp)).background(glass).padding(horizontal = 16.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(HionoIcons.of("volume"), "Volume", tint = Color.White, modifier = Modifier.size(26.dp))
-            Slider(
-                value = volume, valueRange = 0f..max,
-                onValueChange = {
-                    volume = it
-                    runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, it.toInt(), 0) }
-                },
-                colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = glass),
-                modifier = Modifier.padding(start = 10.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun Recents(apps: List<AppInfo>) {
-    val ctx = LocalContext.current
-    val list by produceState<List<AppInfo>?>(null, apps) {
-        val usage = ctx.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-        val now = System.currentTimeMillis()
-        val byPkg = apps.associateBy { it.pkg }
-        value = runCatching {
-            usage.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 86_400_000L, now)
-                .sortedByDescending { it.lastTimeUsed }.map { it.packageName }.distinct()
-                .filter { it != ctx.packageName }.mapNotNull { byPkg[it] }.take(10)
-        }.getOrDefault(emptyList())
-    }
-    Text("Terakhir dipakai", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-    Spacer(Modifier.height(18.dp))
-    if (list?.isEmpty() == true) {
-        Text("Beri izin Akses penggunaan agar daftar ini terisi.", color = Color.White.copy(.8f), fontSize = 14.sp)
-        TextButton({ openPanel = ""; ctx.open(Settings.ACTION_USAGE_ACCESS_SETTINGS) }) { Text("Buka izin", color = Color.White) }
-    }
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        items(list.orEmpty(), key = { it.key }) { app ->
-            val icon by produceState(IconCache.peek(app.key), app.key) { if (value == null) value = IconCache.get(ctx.applicationContext, app) }
-            Column(
-                Modifier.size(190.dp, 300.dp).clip(RoundedCornerShape(30.dp)).background(glass)
-                    .border(1.dp, Color.White.copy(.3f), RoundedCornerShape(30.dp))
-                    .clickable { openPanel = ""; launchApp(ctx, app) },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                icon?.let { Image(it, null, Modifier.size(84.dp).clip(RoundedCornerShape(20.dp))) }
-                Spacer(Modifier.height(14.dp))
-                Text(app.label, color = Color.White, fontSize = 14.sp, maxLines = 1)
-            }
-        }
-    }
-}
-
-@Composable
-private fun LockCover(onOpen: () -> Unit) {
     var now by remember { mutableStateOf(Date()) }
     LaunchedEffect(Unit) { while (true) { now = Date(); delay(1000) } }
     BackHandler { }
-    val activity = LocalContext.current as? android.app.Activity
+    val activity = ctx as? android.app.Activity
     DisposableEffect(Unit) {
         val bars = activity?.let { androidx.core.view.WindowCompat.getInsetsController(it.window, it.window.decorView) }
         val all = androidx.core.view.WindowInsetsCompat.Type.systemBars()
-        bars?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         bars?.hide(all)
         onDispose { bars?.show(all) }
     }
+    val pin = remember { prefsLock(ctx).getString("pin", null) }
+    var pad by remember { mutableStateOf(false) }
+    val offset = remember { Animatable(0f) }
+    val fade = remember { Animatable(1f) }
+    val scope = rememberCoroutineScope()
+    suspend fun unlock() {
+        enterTick++
+        fade.animateTo(0f, tween(260))
+        lockShown = false
+    }
     val id = Locale("id", "ID")
-    Column(
-        Modifier.fillMaxSize()
-            .background(Color.Black.copy(.22f))
+    Box(
+        Modifier.fillMaxSize().graphicsLayer { alpha = fade.value }
+            .background(Color.Black.copy(if (pad) .6f else .22f))
             .pointerInput(Unit) {
-                var dy = 0f
-                detectVerticalDragGestures(onDragStart = { dy = 0f }, onDragEnd = { if (dy < -120f) onOpen() }) { c, d -> c.consume(); dy += d }
+                detectVerticalDragGestures(
+                    onDragEnd = {
+                        scope.launch {
+                            if (offset.value < -200f) {
+                                if (pin == null) { offset.animateTo(-size.height.toFloat(), tween(280)); unlock() }
+                                else { pad = true; offset.snapTo(0f) }
+                            } else offset.animateTo(0f)
+                        }
+                    },
+                ) { c, d -> c.consume(); if (!pad) scope.launch { offset.snapTo((offset.value + d).coerceAtMost(0f)) } }
             }
-            .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}
-            .windowInsetsPadding(WindowInsets.systemBars).padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .clickable(remember { MutableInteractionSource() }, null) {}
+            .padding(24.dp),
     ) {
-        Spacer(Modifier.height(40.dp))
-        Text(SimpleDateFormat("EEEE, d MMMM", id).format(now), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Medium)
-        Text(SimpleDateFormat("HH:mm", id).format(now), color = Color.White.copy(.92f), fontSize = 92.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.weight(1f))
-        Box(Modifier.clip(RoundedCornerShape(24.dp)).background(glass).padding(horizontal = 24.dp, vertical = 12.dp)) {
-            Text("Geser ke atas untuk membuka", color = Color.White, fontSize = 14.sp)
+        AnimatedVisibility(!pad, enter = fadeIn(), exit = fadeOut()) {
+            Column(
+                Modifier.fillMaxSize().graphicsLayer { translationY = offset.value },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Spacer(Modifier.height(72.dp))
+                Text(SimpleDateFormat("EEEE, d MMMM", id).format(now), color = Color.White, fontSize = 18.sp)
+                Text(SimpleDateFormat("HH:mm", id).format(now), color = Color.White, fontSize = 92.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.weight(1f))
+                Text("Geser ke atas untuk membuka", color = Color.White, fontSize = 14.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(24.dp)).background(glass).padding(horizontal = 24.dp, vertical = 12.dp))
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+        AnimatedVisibility(
+            pad, Modifier.align(Alignment.Center),
+            enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 4 }, exit = fadeOut(),
+        ) {
+            PinPad("Masukkan kode sandi", onCancel = { pad = false }) { typed ->
+                (hash(typed) == pin).also { ok -> if (ok) scope.launch { unlock() } }
+            }
+        }
+    }
+}
+
+/** Papan sandi 4 angka. onDone mengembalikan false bila salah. */
+@Composable
+private fun PinPad(title: String, onCancel: () -> Unit, onDone: (String) -> Boolean) {
+    var typed by remember { mutableStateOf("") }
+    val shake = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    fun press(d: String) {
+        if (typed.length >= 4) return
+        typed += d
+        if (typed.length == 4) scope.launch {
+            delay(120)
+            val ok = onDone(typed)
+            typed = ""
+            if (!ok) for (x in listOf(30f, -26f, 18f, -10f, 0f)) shake.animateTo(x, tween(55))
+        }
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+        Row(
+            Modifier.padding(vertical = 22.dp).graphicsLayer { translationX = shake.value },
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            repeat(4) {
+                Box(Modifier.size(13.dp).clip(CircleShape).border(1.5.dp, Color.White, CircleShape)
+                    .background(if (it < typed.length) Color.White else Color.Transparent))
+            }
+        }
+        listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("0")).forEach { row ->
+            Row(Modifier.padding(vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                row.forEach { n ->
+                    Box(
+                        Modifier.size(74.dp).clip(CircleShape).background(glass)
+                            .border(1.dp, Color.White.copy(.25f), CircleShape).clickable { press(n) },
+                        contentAlignment = Alignment.Center,
+                    ) { Text(n, color = Color.White, fontSize = 30.sp) }
+                }
+            }
+        }
+        Row(Modifier.width(266.dp).padding(top = 14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Batal", color = Color.White, fontSize = 15.sp, modifier = Modifier.clickable { onCancel() }.padding(8.dp))
+            Text("Hapus", color = Color.White, fontSize = 15.sp, modifier = Modifier.clickable { typed = typed.dropLast(1) }.padding(8.dp))
+        }
+    }
+}
+
+@Composable
+fun LockSettings() {
+    val ctx = LocalContext.current
+    val sp = remember { prefsLock(ctx) }
+    var on by remember { mutableStateOf(sp.getBoolean("lock", true)) }
+    var pin by remember { mutableStateOf(sp.getString("pin", null)) }
+    var editing by remember { mutableStateOf(false) }
+    var first by remember { mutableStateOf<String?>(null) }
+    var guide by remember { mutableStateOf(false) }
+    Section("Layar kunci") {
+        SwitchRow("Layar kunci Hiono", on) { on = it; sp.edit().putBoolean("lock", it).apply() }
+        ActionRow(if (pin == null) "Atur kode sandi" else "Hapus kode sandi", "Sandi 4 angka") { first = null; editing = true }
+        ActionRow("Izinkan tampil di atas aplikasi lain", if (Settings.canDrawOverlays(ctx)) "Sudah diizinkan" else "Belum diizinkan") {
+            ctx.open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:${ctx.packageName}")))
+        }
+        ActionRow("Buka Opsi pengembang", "Aktifkan: Jangan gunakan layar kunci") {
+            ctx.open(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+        }
+        ActionRow("Coba layar kunci", "Tampilkan sekarang") { lockShown = true }
+        ActionRow("Tutorial", if (guide) "Ketuk untuk menutup" else "Cara memakai layar kunci") { guide = !guide }
+        if (guide) Text(
+            "1. Jadikan Hiono sebagai launcher default.\n" +
+                "2. Izinkan tampil di atas aplikasi lain.\n" +
+                "3. Buka Pengaturan, Pengaturan Tambahan, Opsi pengembang, lalu aktifkan Jangan gunakan layar kunci.\n" +
+                "4. Atur kode sandi, lalu matikan dan nyalakan layar.\n\n" +
+                "Catatan: ini bukan pengaman sistem. Sandi bisa dilewati lewat restart, bilah notifikasi, atau tombol aplikasi terbaru. " +
+                "Jika lupa sandi, restart HP.",
+            color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(16.dp),
+        )
+    }
+    if (editing) Dialog({ editing = false }, DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color(0xF20A0D14)), contentAlignment = Alignment.Center) {
+            val title = if (pin != null) "Masukkan sandi lama" else if (first == null) "Buat kode sandi" else "Ulangi kode sandi"
+            PinPad(title, onCancel = { editing = false }) { typed ->
+                when {
+                    pin != null -> (hash(typed) == pin).also { if (it) { sp.edit().remove("pin").apply(); pin = null; editing = false } }
+                    first == null -> { first = typed; true }
+                    typed == first -> { pin = hash(typed); sp.edit().putString("pin", pin).apply(); editing = false; true }
+                    else -> { first = null; false }
+                }
+            }
         }
     }
 }

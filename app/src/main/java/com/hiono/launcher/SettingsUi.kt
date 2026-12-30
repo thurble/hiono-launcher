@@ -161,6 +161,7 @@ fun SettingsScreen(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 14.dp, bottom = 44.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
+                if (cat == null) LockSettings()
                 if (cat == "Tema") {
                 Section("Tema") {
                     ChipsRow("Mode tampilan", listOf("Cerah (putih)" to false, "Gelap (hitam)" to true), popupDark, onPopupDark)

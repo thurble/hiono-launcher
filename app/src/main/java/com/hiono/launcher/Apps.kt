@@ -205,7 +205,15 @@ fun savePhotoJpeg(ctx: Context, uri: Uri, dest: File, maxPx: Int): Boolean = run
     true
 }.getOrDefault(false)
 
-fun saveClockBg(ctx: Context, uri: Uri): Boolean = savePhotoJpeg(ctx, uri, clockBgFile(ctx), 1200)
+fun saveClockBg(ctx: Context, uri: Uri): Boolean {
+    if (!savePhotoJpeg(ctx, uri, clockBgFile(ctx), 1200)) return false
+    val gif = clockGifFile(ctx)
+    gif.delete()
+    if (ctx.contentResolver.getType(uri) == "image/gif") runCatching {
+        ctx.contentResolver.openInputStream(uri)?.use { input -> gif.outputStream().use { input.copyTo(it) } }
+    }
+    return true
+}
 
 fun widgetPhotoFile(ctx: Context, uid: String) = File(ctx.filesDir, "wphoto_$uid.jpg")
 

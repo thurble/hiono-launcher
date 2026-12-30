@@ -537,7 +537,7 @@ fun HionoApp(
         LaunchedEffect(lockShown) {
             if (lockShown) { openFolder = null; menuApp = null; showSettings = false; edit = false; setDrawer(false) }
         }
-        SystemPanels(visible)
+        LockScreen()
         if (showAddMenu) {
             AddMenu(
                 onWidget = { showAddMenu = false; showPicker = true },
@@ -570,6 +570,7 @@ fun HionoApp(
             onBgPicked = { bgVer++; cfg = cfg.copy(clockStyle = "image").also { prefs.save(it) } },
             onClearBg = {
                 clockBgFile(ctx).delete()
+                clockGifFile(ctx).delete()
                 bgVer++
                 cfg = cfg.copy(clockStyle = "glass").also { prefs.save(it) }
             },
@@ -762,13 +763,11 @@ fun StandardHome(
             }
             .pointerInput(Unit) {
                 var dy = 0f
-                var rightSide = false
                 detectVerticalDragGestures(
-                    onDragStart = { dy = 0f; rightSide = it.x > size.width / 2 },
+                    onDragStart = { dy = 0f },
                     onDragEnd = {
                         if (!editNow) {
-                            if (dy > 120f) { if (rightSide) openPanel = "control" else onSearch() }
-                            else if (dy < -160f) openPanel = "recent"
+                            if (dy > 120f) onSearch()
                         }
                     },
                 ) { _, d -> dy += d }
@@ -788,15 +787,18 @@ fun StandardHome(
                 val dotsH = 24.dp
                 val pageH = maxHeight - dotsH
                 val areaW = maxWidth - 36.dp
+                val fullH = pageH + 52.dp * editT.coerceIn(0f, 1f)
                 val cellH = pageH / cfg.rows
+                val cellHFull = fullH / cfg.rows
                 val topWidget = ctl.items.filter { it.page == 0 && it.y < 20f && it.w > areaW.value * .7f }.maxOfOrNull { it.y + it.h }
                 val headerH = if (cfg.showClock) clockCardHeight(cfg) + 8.dp else topWidget?.let { (it + 8f).dp } ?: 0.dp
                 val minCell = cfg.iconSize.dp + if (cfg.showLabel) (cfg.labelSize * 1.6f + 16f).dp else 12.dp
-                val rows0 = ((pageH - headerH) / minCell).toInt().coerceIn(1, cfg.rows)
+                val rows0 = ((fullH - headerH) / minCell).toInt().coerceIn(1, cfg.rows)
                 val cellH0 = if (headerH > 0.dp) (pageH - headerH) / rows0 else cellH
+                val cellH0Full = if (headerH > 0.dp) (fullH - headerH) / rows0 else cellHFull
                 val wItems = ctl.items
-                val pages = remember(rest, wItems, cfg.cols, cfg.rows, rows0, areaW, cellH, cellH0, headerH, saved) {
-                    layoutPages(rest, cfg.cols, cfg.rows, rows0, areaW.value / cfg.cols, cellH.value, cellH0.value, headerH.value, wItems, saved)
+                val pages = remember(rest, wItems, cfg.cols, cfg.rows, rows0, areaW, cellHFull, cellH0Full, headerH, saved) {
+                    layoutPages(rest, cfg.cols, cfg.rows, rows0, areaW.value / cfg.cols, cellHFull.value, cellH0Full.value, headerH.value, wItems, saved)
                 }
                 // simpan posisi setiap ikon agar celah kosong tetap kosong
                 LaunchedEffect(pages) {
@@ -1097,6 +1099,7 @@ fun ClockCard(cfg: Cfg, bg: ImageBitmap?, edit: Boolean, onSettings: () -> Unit,
     Box(styled) {
         if (useImage && bg != null) {
             Image(bg, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+            GifBanner(bg, Modifier.matchParentSize())
             Box(Modifier.matchParentSize().background(Color.Black.copy(cfg.clockDim)))
         }
         Row(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = vAlign) {
