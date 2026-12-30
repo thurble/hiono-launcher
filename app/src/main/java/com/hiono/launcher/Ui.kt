@@ -775,10 +775,6 @@ fun StandardHome(
     ) {
         Column(
             Modifier.fillMaxSize()
-                // mode edit: layar sedikit mengecil seperti iOS, memberi ruang bagi bilah edit
-                .graphicsLayer {
-                    translationY = 14.dp.toPx() * editT
-                }
                 .windowInsetsPadding(WindowInsets.systemBars)
                 .padding(vertical = 8.dp)
                 .padding(top = 52.dp * editT.coerceIn(0f, 1f))

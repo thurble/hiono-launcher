@@ -1,5 +1,16 @@
 package com.hiono.launcher
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.graphics.BitmapFactory
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Brush
@@ -113,6 +124,91 @@ private fun mode(sp: SharedPreferences): String =
 private fun lockoutMs(fails: Int): Long =
     if (fails < 5) 0L else minOf(30_000L shl (fails - 5).coerceAtMost(5), 900_000L)
 
+fun lockBgFile(ctx: Context) = File(ctx.filesDir, "lock_bg.jpg")
+
+@android.annotation.SuppressLint("NewApi")
+private fun bioAvailable(ctx: Context): Boolean = runCatching {
+    if (Build.VERSION.SDK_INT >= 29) {
+        val m = ctx.getSystemService(android.hardware.biometrics.BiometricManager::class.java)
+        m.canAuthenticate() == android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS
+    } else Build.VERSION.SDK_INT >= 28
+}.getOrDefault(false)
+
+@android.annotation.SuppressLint("NewApi")
+private fun askFinger(ctx: Context, onOk: () -> Unit) {
+    if (Build.VERSION.SDK_INT < 28) return
+    runCatching {
+        val exec = ctx.mainExecutor
+        val prompt = android.hardware.biometrics.BiometricPrompt.Builder(ctx)
+            .setTitle("Buka kunci Hiono")
+            .setNegativeButton("Pakai sandi", exec) { _, _ -> }
+            .build()
+        prompt.authenticate(
+            android.os.CancellationSignal(), exec,
+            object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) { onOk() }
+            },
+        )
+    }
+}
+
+private fun lockColor(name: String?): Color = Color(
+    when (name) {
+        "kuning" -> 0xFFFFE066
+        "biru" -> 0xFF8FD3FF
+        "pink" -> 0xFFFFB3D1
+        "hijau" -> 0xFFB6F2C2
+        else -> 0xFFFFFFFF
+    },
+)
+
+@Composable
+private fun LockClock(now: Date, pattern: String, size: Int, style: String, color: Color, showDate: Boolean) {
+    val id = Locale("id", "ID")
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (showDate) Text(
+            SimpleDateFormat("EEEE, d MMMM", id).format(now), color = color.copy(alpha = .92f),
+            fontSize = 19.sp, fontWeight = FontWeight.Medium,
+        )
+        val glassFill = if (style == "ios") Modifier
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                drawRect(Brush.verticalGradient(listOf(color.copy(alpha = .98f), color.copy(alpha = .42f))), blendMode = BlendMode.SrcIn)
+            } else Modifier
+        Text(
+            SimpleDateFormat(pattern, id).format(now), color = color, fontSize = size.sp,
+            fontWeight = when (style) { "tipis" -> FontWeight.ExtraLight; "tebal" -> FontWeight.Black; else -> FontWeight.Bold },
+            modifier = glassFill,
+        )
+    }
+}
+
+@Composable
+private fun NotifCards(list: List<LockNotif>, showBody: Boolean) {
+    val fmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        list.take(4).forEach { n ->
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                    .background(Brush.verticalGradient(listOf(Color.White.copy(.24f), Color.White.copy(.10f))))
+                    .border(1.dp, Color.White.copy(.25f), RoundedCornerShape(22.dp)).padding(14.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(n.app, color = Color.White.copy(.8f), fontSize = 12.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                    Text(fmt.format(Date(n.time)), color = Color.White.copy(.7f), fontSize = 12.sp)
+                }
+                Spacer(Modifier.height(3.dp))
+                if (showBody) {
+                    if (n.title.isNotBlank()) Text(n.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (n.text.isNotBlank()) Text(n.text, color = Color.White.copy(.9f), fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                } else Text("Notifikasi baru", color = Color.White, fontSize = 14.sp)
+            }
+        }
+        if (list.size > 4) Text("+${list.size - 4} lainnya", color = Color.White.copy(.8f), fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+    }
+}
+
 @Composable
 private fun LockCover() {
     val ctx = LocalContext.current
@@ -120,6 +216,13 @@ private fun LockCover() {
     LaunchedEffect(Unit) { while (true) { now = Date(); delay(1000) } }
     BackHandler { }
     val activity = ctx as? android.app.Activity
+    val sp = remember { prefsLock(ctx) }
+    val kind = remember { mode(sp) }
+    val pinLen = remember { sp.getInt("pinLenSaved", 4) }
+    val pinSys = remember { sp.getBoolean("pinSys", false) && kind != "none" }
+    val bioOn = remember { sp.getBoolean("bio", false) && kind != "none" && bioAvailable(ctx) }
+    val bg = remember { lockBgFile(ctx).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() } }
+    var unlocking by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
         val win = activity?.window
         // cuplikan layar dan pratinjau aplikasi terbaru diblokir selama layar kunci tampil
@@ -127,11 +230,14 @@ private fun LockCover() {
         val bars = activity?.let { androidx.core.view.WindowCompat.getInsetsController(it.window, it.window.decorView) }
         val all = androidx.core.view.WindowInsetsCompat.Type.systemBars()
         bars?.hide(all)
-        onDispose { win?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE); bars?.show(all) }
+        onDispose {
+            win?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            bars?.show(all)
+            runCatching { activity?.stopLockTask() }
+        }
     }
-    val sp = remember { prefsLock(ctx) }
-    val kind = remember { mode(sp) }
-    val pinLen = remember { sp.getInt("pinLenSaved", 4) }
+    // sematkan layar: memblokir bilah notifikasi, tombol home dan aplikasi terbaru
+    LaunchedEffect(enterTick) { if (pinSys && !unlocking) runCatching { activity?.startLockTask() } }
     var until by remember { mutableStateOf(sp.getLong("until", 0L)) }
     val remaining = ((until - now.time) / 1000L).coerceAtLeast(0L)
     var pad by remember { mutableStateOf(false) }
@@ -139,6 +245,7 @@ private fun LockCover() {
     val fade = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
     suspend fun unlock() {
+        unlocking = true
         enterTick++
         fade.animateTo(0f, tween(260))
         lockShown = false
@@ -156,18 +263,26 @@ private fun LockCover() {
         until = u
         return false
     }
-    val id = Locale("id", "ID")
+    LaunchedEffect(pad) { if (pad && bioOn && remaining == 0L) askFinger(ctx) { attempt(true) } }
+    fun shortcut(i: Intent) { runCatching { activity?.stopLockTask() }; ctx.open(i) }
     val style = sp.getString("style", "kaca")
+    val clockStyle = sp.getString("clockStyle", "ios") ?: "ios"
+    val clockColor = lockColor(sp.getString("clockColor", "putih"))
+    val clockPos = sp.getString("clockPos", "atas")
     val clockSize = sp.getInt("clockSize", 92)
+    val showDate = sp.getBoolean("showDate", true)
+    val shortcuts = sp.getBoolean("shortcuts", true)
+    val notifOn = sp.getBoolean("notif", true) && notifAccessOn(ctx)
+    val notifBody = sp.getBoolean("notifBody", false)
     val pattern = if (sp.getBoolean("h24", true)) "HH:mm" else "h:mm"
-    val tint = when (style) {
+    val tintBase = when (style) {
         "gelap" -> Color.Black.copy(.82f)
         "terang" -> Color.White.copy(.35f)
         else -> Color.Black.copy(.22f)
     }
+    val tint = if (pad) tintBase.copy(alpha = (tintBase.alpha + .3f).coerceAtMost(.9f)) else tintBase
     Box(
         Modifier.fillMaxSize().graphicsLayer { alpha = fade.value }
-            .background(if (pad) tint.copy(alpha = (tint.alpha + .3f).coerceAtMost(.9f)) else tint)
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
                     onDragEnd = {
@@ -180,32 +295,52 @@ private fun LockCover() {
                     },
                 ) { c, d -> c.consume(); if (!pad) scope.launch { offset.snapTo((offset.value + d).coerceAtMost(0f)) } }
             }
-            .clickable(remember { MutableInteractionSource() }, null) {}
-            .padding(24.dp),
+            .clickable(remember { MutableInteractionSource() }, null) {},
     ) {
-        AnimatedVisibility(!pad, enter = fadeIn(), exit = fadeOut()) {
-            Column(
-                Modifier.fillMaxSize().graphicsLayer { translationY = offset.value },
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Spacer(Modifier.height(72.dp))
-                Text(SimpleDateFormat("EEEE, d MMMM", id).format(now), color = Color.White, fontSize = 18.sp)
-                Text(SimpleDateFormat(pattern, id).format(now), color = Color.White, fontSize = clockSize.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.weight(1f))
-                Text("Geser ke atas untuk membuka", color = Color.White, fontSize = 14.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(24.dp)).background(glass).padding(horizontal = 24.dp, vertical = 12.dp))
-                Spacer(Modifier.height(16.dp))
+        if (bg != null) Image(bg, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Box(Modifier.fillMaxSize().background(tint))
+        Box(Modifier.fillMaxSize().padding(24.dp)) {
+            AnimatedVisibility(!pad, enter = fadeIn(), exit = fadeOut()) {
+                Column(
+                    Modifier.fillMaxSize().graphicsLayer { translationY = offset.value },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (clockPos == "tengah") Spacer(Modifier.weight(.45f)) else Spacer(Modifier.height(64.dp))
+                    LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate)
+                    if (notifOn && lockNotifs.isNotEmpty()) {
+                        Spacer(Modifier.height(22.dp))
+                        NotifCards(lockNotifs, notifBody)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text("Geser ke atas untuk membuka", color = Color.White, fontSize = 14.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(24.dp)).background(glass).padding(horizontal = 24.dp, vertical = 12.dp))
+                    Spacer(Modifier.height(16.dp))
+                    if (shortcuts) Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        GlassKey({ shortcut(Intent(Intent.ACTION_DIAL)) }, 54.dp) {
+                            Icon(HionoIcons.of("phone"), "Telepon", tint = Color.White, modifier = Modifier.size(24.dp))
+                        }
+                        GlassKey({ shortcut(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)) }, 54.dp) {
+                            Icon(HionoIcons.of("camera"), "Kamera", tint = Color.White, modifier = Modifier.size(24.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
             }
-        }
-        AnimatedVisibility(
-            pad, Modifier.align(Alignment.Center),
-            enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 4 }, exit = fadeOut(),
-        ) {
-            if (remaining > 0) LockoutNotice(remaining) { pad = false }
-            else if (kind == "pattern") PatternPad("Gambar pola", onCancel = { pad = false }) {
-                attempt(hash("pola:$it") == sp.getString("pattern", null))
-            } else PinPad("Masukkan kode sandi", pinLen, onCancel = { pad = false }) {
-                attempt(hash(it) == sp.getString("pin", null))
+            AnimatedVisibility(
+                pad, Modifier.align(Alignment.Center),
+                enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 4 }, exit = fadeOut(),
+            ) {
+                if (remaining > 0) LockoutNotice(remaining) { pad = false }
+                else if (kind == "pattern") PatternPad("Gambar pola", onCancel = { pad = false }) {
+                    attempt(hash("pola:$it") == sp.getString("pattern", null))
+                } else PinPad("Masukkan kode sandi", pinLen, onCancel = { pad = false }) {
+                    attempt(hash(it) == sp.getString("pin", null))
+                }
+            }
+            if (pad && bioOn && remaining == 0L) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) {
+                GlassKey({ askFinger(ctx) { attempt(true) } }, 58.dp) {
+                    Icon(HionoIcons.of("finger"), "Sidik jari", tint = Color.White, modifier = Modifier.size(28.dp))
+                }
             }
         }
     }
@@ -228,12 +363,12 @@ private fun LockoutNotice(sec: Long, onCancel: () -> Unit) {
 }
 
 @Composable
-private fun GlassKey(onClick: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+private fun GlassKey(onClick: () -> Unit, size: Dp = 76.dp, content: @Composable BoxScope.() -> Unit) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val s by animateFloatAsState(if (pressed) .9f else 1f, spring(stiffness = 500f), label = "key")
     Box(
-        Modifier.size(76.dp).graphicsLayer { scaleX = s; scaleY = s }.clip(CircleShape)
+        Modifier.size(size).graphicsLayer { scaleX = s; scaleY = s }.clip(CircleShape)
             .background(Brush.verticalGradient(listOf(Color.White.copy(if (pressed) .44f else .27f), Color.White.copy(if (pressed) .30f else .12f))))
             .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.55f), Color.White.copy(.08f))), CircleShape)
             .clickable(src, null) { onClick() },
@@ -414,22 +549,68 @@ private fun CredentialEditor(sp: SharedPreferences, action: String, newLen: Int,
 fun LockSettings() {
     val ctx = LocalContext.current
     val sp = remember { prefsLock(ctx) }
+    val scope = rememberCoroutineScope()
     var on by remember { mutableStateOf(sp.getBoolean("lock", true)) }
     var kind by remember { mutableStateOf(mode(sp)) }
     var len by remember { mutableStateOf(sp.getInt("pinLen", 4)) }
     var editor by remember { mutableStateOf<String?>(null) }
     var guide by remember { mutableStateOf(false) }
     var style by remember { mutableStateOf(sp.getString("style", "kaca") ?: "kaca") }
+    var clockStyle by remember { mutableStateOf(sp.getString("clockStyle", "ios") ?: "ios") }
+    var clockColor by remember { mutableStateOf(sp.getString("clockColor", "putih") ?: "putih") }
+    var clockPos by remember { mutableStateOf(sp.getString("clockPos", "atas") ?: "atas") }
     var clockSize by remember { mutableStateOf(sp.getInt("clockSize", 92)) }
     var h24 by remember { mutableStateOf(sp.getBoolean("h24", true)) }
-    Section("Gaya layar kunci") {
+    var showDate by remember { mutableStateOf(sp.getBoolean("showDate", true)) }
+    var shortcuts by remember { mutableStateOf(sp.getBoolean("shortcuts", true)) }
+    var notif by remember { mutableStateOf(sp.getBoolean("notif", true)) }
+    var notifBody by remember { mutableStateOf(sp.getBoolean("notifBody", false)) }
+    var bio by remember { mutableStateOf(sp.getBoolean("bio", false)) }
+    var bioNote by remember { mutableStateOf("") }
+    var pinSys by remember { mutableStateOf(sp.getBoolean("pinSys", false)) }
+    var bgVer by remember { mutableStateOf(0) }
+    val hasBg = remember(bgVer) { lockBgFile(ctx).exists() }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            savePhotoJpeg(ctx, uri, lockBgFile(ctx), 1600)
+            bgVer++
+        }
+    }
+    val gray = Color.Gray
+    Section("Tampilan layar kunci") {
         ChipsRow("Latar", listOf("Kaca" to "kaca", "Gelap" to "gelap", "Terang" to "terang"), style) {
             style = it; sp.edit().putString("style", it).apply()
+        }
+        ActionRow("Gambar latar", if (hasBg) "Gambar sendiri" else "Memakai wallpaper HP") {
+            pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
+        if (hasBg) ActionRow("Hapus gambar latar", "Kembali ke wallpaper HP") { lockBgFile(ctx).delete(); bgVer++ }
+        ChipsRow("Gaya jam", listOf("iOS kaca" to "ios", "Tipis" to "tipis", "Tebal" to "tebal"), clockStyle) {
+            clockStyle = it; sp.edit().putString("clockStyle", it).apply()
+        }
+        ChipsRow("Warna jam", listOf("Putih" to "putih", "Kuning" to "kuning", "Biru" to "biru", "Pink" to "pink", "Hijau" to "hijau"), clockColor) {
+            clockColor = it; sp.edit().putString("clockColor", it).apply()
+        }
+        ChipsRow("Posisi jam", listOf("Atas" to "atas", "Tengah" to "tengah"), clockPos) {
+            clockPos = it; sp.edit().putString("clockPos", it).apply()
         }
         SliderRow("Ukuran jam", clockSize.toFloat(), 56f..120f, { "${it.toInt()}" }) {
             clockSize = it.toInt(); sp.edit().putInt("clockSize", clockSize).apply()
         }
         SwitchRow("Jam 24 jam", h24) { h24 = it; sp.edit().putBoolean("h24", it).apply() }
+        SwitchRow("Tampilkan tanggal", showDate) { showDate = it; sp.edit().putBoolean("showDate", it).apply() }
+        SwitchRow("Tombol telepon dan kamera", shortcuts) { shortcuts = it; sp.edit().putBoolean("shortcuts", it).apply() }
+    }
+    Section("Notifikasi di layar kunci") {
+        SwitchRow("Tampilkan notifikasi", notif) { notif = it; sp.edit().putBoolean("notif", it).apply() }
+        SwitchRow("Tampilkan isi pesan", notifBody) { notifBody = it; sp.edit().putBoolean("notifBody", it).apply() }
+        ActionRow("Izin akses notifikasi", if (notifAccessOn(ctx)) "Sudah diizinkan" else "Belum diizinkan") {
+            ctx.open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        Text(
+            "Isi pesan dimatikan secara bawaan karena layar ini bisa dilihat orang lain. Tanpa isi, hanya nama aplikasi yang tampil.",
+            color = gray, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        )
     }
     Section("Keamanan") {
         ChipsRow("Jenis kunci", listOf("Tanpa" to "none", "Sandi" to "pin", "Pola" to "pattern"), kind) { want ->
@@ -443,9 +624,23 @@ fun LockSettings() {
         ActionRow("Atur atau ganti sandi", "$len angka") { editor = "pin" }
         ActionRow("Atur atau ganti pola", "Minimal 4 titik") { editor = "pattern" }
         if (kind != "none") ActionRow("Hapus kunci", "Sandi dan pola dihapus") { editor = "remove" }
+        SwitchRow("Buka dengan sidik jari", bio) { want ->
+            bioNote = ""
+            when {
+                !want -> { bio = false; sp.edit().putBoolean("bio", false).apply() }
+                kind == "none" -> bioNote = "Atur sandi atau pola dulu. Sidik jari hanya jalan pintas."
+                !bioAvailable(ctx) -> bioNote = "Belum ada sidik jari terdaftar di HP, atau HP tidak mendukung."
+                else -> askFinger(ctx) { bio = true; sp.edit().putBoolean("bio", true).apply() }
+            }
+        }
+        if (bioNote.isNotEmpty()) Text(bioNote, color = Color(0xFFFF453A), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
+        SwitchRow("Kunci sistem (sematkan layar)", pinSys) { pinSys = it; sp.edit().putBoolean("pinSys", it).apply() }
+        ActionRow("Pengaturan keamanan HP", "Cari Penyematan layar, lalu aktifkan") { ctx.open(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
         Text(
-            "Salah 5 kali berturut-turut: layar terkunci 30 detik, lalu makin lama sampai 15 menit. Cuplikan layar diblokir saat layar kunci tampil.",
-            color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            "Kunci sistem memblokir bilah notifikasi, tombol home, dan aplikasi terbaru selama layar kunci tampil, sehingga pengaturan tidak bisa dibuka. " +
+                "Sistem akan meminta konfirmasi. Penyematan bisa dilepas dengan menahan tombol Kembali dan Terbaru (atau geser atas lalu tahan), jadi ini bukan pengaman penuh. " +
+                "Salah 5 kali berturut-turut mengunci 30 detik, lalu makin lama sampai 15 menit. Cuplikan layar diblokir saat layar kunci tampil.",
+            color = gray, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
         )
     }
     Section("Layar kunci") {
@@ -459,21 +654,21 @@ fun LockSettings() {
         ActionRow("Coba layar kunci", "Tampilkan sekarang") { lockShown = true }
         ActionRow("Tutorial", if (guide) "Ketuk untuk menutup" else "Cara memakai layar kunci") { guide = !guide }
         if (guide) Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            val gray = Color.Gray
             Text("1. Jadikan Hiono sebagai launcher default, lalu ketuk Izinkan tampil di atas aplikasi lain.", color = gray, fontSize = 13.sp)
             Text("2. Buka Pengaturan HP, Pengaturan Tambahan, lalu ketuk Opsi pengembang.", color = gray, fontSize = 13.sp)
             Image(
                 androidx.compose.ui.res.painterResource(R.drawable.tutor_1), "Langkah 1",
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)), contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)), contentScale = ContentScale.FillWidth,
             )
             Text("3. Aktifkan sakelar Jangan gunakan layar kunci.", color = gray, fontSize = 13.sp)
             Image(
                 androidx.compose.ui.res.painterResource(R.drawable.tutor_2), "Langkah 2",
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)), contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)), contentScale = ContentScale.FillWidth,
             )
             Text("4. Kembali ke Hiono, pilih jenis kunci (sandi atau pola), lalu matikan dan nyalakan layar untuk mencoba.", color = gray, fontSize = 13.sp)
+            Text("5. Untuk notifikasi, ketuk Izin akses notifikasi lalu aktifkan Hiono Launcher.", color = gray, fontSize = 13.sp)
             Text(
-                "Catatan: ini bukan pengaman sistem. Sandi bisa dilewati lewat restart atau bilah notifikasi. " +
+                "Catatan: ini bukan pengaman sistem. Sandi bisa dilewati lewat restart atau bilah notifikasi bila Kunci sistem mati. " +
                     "Jika lupa sandi, restart HP. Nama menu bisa berbeda di tiap HP.",
                 color = gray, fontSize = 12.sp,
             )
