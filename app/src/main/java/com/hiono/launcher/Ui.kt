@@ -239,7 +239,7 @@ fun appFont(ctx: android.content.Context, name: String): FontFamily = when (name
 }
 
 /** Aksi berbahaya tetap hitam/putih mengikuti tema (tanpa warna lain). */
-private val Destructive = Color.Unspecified
+private val Destructive = Color(0xFFFF3B30)
 private val EditBadge = Color(0xFF48484A)
 
 // ---------------------------------------------------------------- aplikasi utama
@@ -583,15 +583,16 @@ fun HionoApp(
 private var posTick by mutableIntStateOf(0)
 
 private fun layoutPages(
-    rest: List<AppInfo>, cols: Int, rows: Int, rows0: Int, cellW: Float, cellH: Float, headerH: Float,
+    rest: List<AppInfo>, cols: Int, rows: Int, rows0: Int, cellW: Float, cellH: Float, cellH0: Float, headerH: Float,
     widgets: List<WidgetItem>, pos: Map<String, Pair<Int, Int>>,
 ): List<List<AppInfo?>> {
     fun size(p: Int) = cols * (if (p == 0) rows0 else rows)
     fun free(p: Int, cell: Int): Boolean {
         val cx = (cell % cols) * cellW
-        val cy = (if (p == 0) headerH else 0f) + (cell / cols) * cellH
+        val h = if (p == 0) cellH0 else cellH
+        val cy = (if (p == 0) headerH else 0f) + (cell / cols) * h
         return widgets.none {
-            it.page == p && it.x + 6f < cx + cellW && it.x + it.w - 6f > cx && it.y + 6f < cy + cellH && it.y + it.h - 6f > cy
+            it.page == p && it.x + 6f < cx + cellW && it.x + it.w - 6f > cx && it.y + 6f < cy + h && it.y + it.h - 6f > cy
         }
     }
     val placed = HashMap<Pair<Int, Int>, AppInfo>()
@@ -760,10 +761,12 @@ fun StandardHome(
                 val areaW = maxWidth - 36.dp
                 val cellH = pageH / cfg.rows
                 val headerH = if (cfg.showClock) clockCardHeight(cfg) + 8.dp else 0.dp
-                val rows0 = ((pageH - headerH) / cellH).toInt().coerceIn(1, cfg.rows)
+                val minCell = cfg.iconSize.dp + if (cfg.showLabel) 28.dp else 12.dp
+                val rows0 = ((pageH - headerH) / minCell).toInt().coerceIn(1, cfg.rows)
+                val cellH0 = if (cfg.showClock) (pageH - headerH) / rows0 else cellH
                 val wItems = ctl.items
-                val pages = remember(rest, wItems, cfg.cols, cfg.rows, rows0, areaW, cellH, headerH, saved) {
-                    layoutPages(rest, cfg.cols, cfg.rows, rows0, areaW.value / cfg.cols, cellH.value, headerH.value, wItems, saved)
+                val pages = remember(rest, wItems, cfg.cols, cfg.rows, rows0, areaW, cellH, cellH0, headerH, saved) {
+                    layoutPages(rest, cfg.cols, cfg.rows, rows0, areaW.value / cfg.cols, cellH.value, cellH0.value, headerH.value, wItems, saved)
                 }
                 // simpan posisi setiap ikon agar celah kosong tetap kosong
                 LaunchedEffect(pages) {
@@ -862,7 +865,7 @@ fun StandardHome(
                                     Spacer(Modifier.height(8.dp))
                                 }
                                 IconGrid(
-                                    list = pages.getOrElse(i) { emptyList() }, cfg = cfg, cellH = cellH,
+                                    list = pages.getOrElse(i) { emptyList() }, cfg = cfg, cellH = if (i == 0) cellH0 else cellH,
                                     onLaunch = launchGuard, onBadge = onMenu, bounds = bounds, dragKey = dragApp?.key,
                                     onHold = { a, pos -> startDrag(a, false, pos) }, slots = slots,
                                     onGrid = { grids[i] = it },
@@ -1328,17 +1331,17 @@ fun AppMenu(app: AppInfo, actions: List<MenuAction>, onDismiss: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            Modifier.width(270.dp)
+            Modifier.width(264.dp)
                 .graphicsLayer {
                     scaleX = 0.88f + 0.12f * t.value
                     scaleY = 0.88f + 0.12f * t.value
                 }
-                .popupGlass(RoundedCornerShape(28.dp), 0.92f)
+                .popupGlass(RoundedCornerShape(24.dp), 0.92f)
                 .noRipple {}
-                .padding(vertical = 10.dp)
+                .padding(top = 4.dp, bottom = 8.dp)
         ) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                AppIcon(app, 44.dp, false, {}, {})
+                AppIcon(app, 36.dp, false, {}, {})
                 Spacer(Modifier.width(12.dp))
                 Text(
                     app.label, color = themeText(), fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
@@ -1594,9 +1597,50 @@ fun FolderChooser(
 
 @Composable
 fun MenuItem(text: String, color: Color = Color.Unspecified, onClick: () -> Unit) {
-    Text(
-        text, color = if (color == Color.Unspecified) themeText() else color, fontSize = 16.sp,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-    )
+    val tint = if (color == Color.Unspecified) themeText() else color
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, color = tint, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        MenuSymbol(text, tint)
+    }
+}
+
+/** Simbol garis bergaya iOS, digambar sendiri (tanpa emoji atau Unicode). */
+@Composable
+private fun MenuSymbol(text: String, color: Color) {
+    val kind = when {
+        text.startsWith("Info") -> "info"
+        text.startsWith("Sematkan") || text.startsWith("Lepas") -> "pin"
+        text.startsWith("Masukkan") || text.contains("older") && !text.startsWith("Hapus") -> "folder"
+        text.startsWith("Sembunyikan") -> "hide"
+        text.startsWith("Copot") || text.startsWith("Hapus") -> "trash"
+        else -> return
+    }
+    Canvas(Modifier.size(18.dp)) {
+        val w = size.width
+        val st = androidx.compose.ui.graphics.drawscope.Stroke(1.6.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
+            drawLine(color, Offset(x1 * w, y1 * w), Offset(x2 * w, y2 * w), st.width, st.cap)
+        when (kind) {
+            "info" -> { drawCircle(color, w * .45f, style = st); line(.5f, .45f, .5f, .72f); line(.5f, .28f, .5f, .29f) }
+            "pin" -> {
+                line(.3f, .12f, .7f, .12f); line(.36f, .12f, .36f, .45f); line(.64f, .12f, .64f, .45f)
+                line(.36f, .45f, .22f, .62f); line(.64f, .45f, .78f, .62f); line(.22f, .62f, .78f, .62f); line(.5f, .62f, .5f, .92f)
+            }
+            "folder" -> {
+                line(.08f, .2f, .38f, .2f); line(.38f, .2f, .48f, .32f); line(.48f, .32f, .92f, .32f)
+                line(.92f, .32f, .92f, .82f); line(.92f, .82f, .08f, .82f); line(.08f, .82f, .08f, .2f)
+            }
+            "hide" -> {
+                drawOval(color, Offset(w * .06f, w * .25f), androidx.compose.ui.geometry.Size(w * .88f, w * .5f), style = st)
+                drawCircle(color, w * .11f, style = st); line(.15f, .88f, .85f, .12f)
+            }
+            else -> {
+                line(.14f, .24f, .86f, .24f); line(.38f, .1f, .62f, .1f); line(.24f, .24f, .3f, .9f)
+                line(.3f, .9f, .7f, .9f); line(.7f, .9f, .76f, .24f); line(.42f, .42f, .43f, .74f); line(.58f, .42f, .57f, .74f)
+            }
+        }
+    }
 }

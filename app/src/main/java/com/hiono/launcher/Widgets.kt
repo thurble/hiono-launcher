@@ -927,7 +927,7 @@ fun WidgetPicker(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text2("Tambah widget (v1.8)", Modifier.weight(1f), 20, FontWeight.SemiBold, themeText())
+                Text2("Tambah widget (v1.9)", Modifier.weight(1f), 20, FontWeight.SemiBold, themeText())
                 Pill("Tutup", onClose)
             }
             Row(
