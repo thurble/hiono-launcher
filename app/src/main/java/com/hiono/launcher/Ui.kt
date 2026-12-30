@@ -532,6 +532,7 @@ fun HionoApp(
             }
             AppMenu(app, acts) { menuApp = null }
         }
+        SystemPanels(visible)
         if (showAddMenu) {
             AddMenu(
                 onWidget = { showAddMenu = false; showPicker = true },
@@ -756,9 +757,15 @@ fun StandardHome(
             }
             .pointerInput(Unit) {
                 var dy = 0f
+                var rightSide = false
                 detectVerticalDragGestures(
-                    onDragStart = { dy = 0f },
-                    onDragEnd = { if (dy > 120f && !editNow) onSearch() },
+                    onDragStart = { dy = 0f; rightSide = it.x > size.width / 2 },
+                    onDragEnd = {
+                        if (!editNow) {
+                            if (dy > 120f) { if (rightSide) openPanel = "control" else onSearch() }
+                            else if (dy < -160f) openPanel = "recent"
+                        }
+                    },
                 ) { _, d -> dy += d }
             },
     ) {
