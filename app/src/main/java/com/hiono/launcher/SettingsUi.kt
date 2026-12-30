@@ -306,7 +306,7 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth().padding(top = 48.dp),
                     )
                 } else Section("Aplikasi tersembunyi") {
-                    hidden.forEach { a -> ActionRow(a.label, "Ketuk untuk menampilkan lagi") { onUnhide(a) } }
+                    hidden.forEach { a -> HiddenRow(a) { onUnhide(a) } }
                 }
                 }
                 if (cat == "Tentang") {
@@ -563,3 +563,24 @@ fun ActionRow(title: String, sub: String, onClick: () -> Unit) {
     }
 }
 
+
+@Composable
+private fun HiddenRow(app: AppInfo, onShow: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val icon by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(IconCache.peek(app.key), app.key) {
+        if (value == null) value = IconCache.get(ctx, app)
+    }
+    Row(
+        Modifier.fillMaxWidth().clickable { onShow() }.padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(11.dp))) {
+            icon?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize()) }
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(app.label, color = tText(), fontSize = 15.sp, maxLines = 1, modifier = Modifier.weight(1f))
+        Box(Modifier.clip(RoundedCornerShape(14.dp)).background(tFill(.12f)).padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Text("Tampilkan", color = tText(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}

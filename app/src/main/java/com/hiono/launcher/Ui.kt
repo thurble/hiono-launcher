@@ -773,16 +773,18 @@ fun StandardHome(
                 }
                 .windowInsetsPadding(WindowInsets.systemBars)
                 .padding(vertical = 8.dp)
+                .padding(top = 52.dp * editT.coerceIn(0f, 1f))
         ) {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val dotsH = 24.dp
                 val pageH = maxHeight - dotsH
                 val areaW = maxWidth - 36.dp
                 val cellH = pageH / cfg.rows
-                val headerH = if (cfg.showClock) clockCardHeight(cfg) + 8.dp else 0.dp
+                val topWidget = ctl.items.filter { it.page == 0 && it.y < 20f && it.w > areaW.value * .7f }.maxOfOrNull { it.y + it.h }
+                val headerH = if (cfg.showClock) clockCardHeight(cfg) + 8.dp else topWidget?.let { (it + 8f).dp } ?: 0.dp
                 val minCell = cfg.iconSize.dp + if (cfg.showLabel) (cfg.labelSize * 1.6f + 16f).dp else 12.dp
                 val rows0 = ((pageH - headerH) / minCell).toInt().coerceIn(1, cfg.rows)
-                val cellH0 = if (cfg.showClock) (pageH - headerH) / rows0 else cellH
+                val cellH0 = if (headerH > 0.dp) (pageH - headerH) / rows0 else cellH
                 val wItems = ctl.items
                 val pages = remember(rest, wItems, cfg.cols, cfg.rows, rows0, areaW, cellH, cellH0, headerH, saved) {
                     layoutPages(rest, cfg.cols, cfg.rows, rows0, areaW.value / cfg.cols, cellH.value, cellH0.value, headerH.value, wItems, saved)
@@ -891,6 +893,7 @@ fun StandardHome(
                     ) {
                         Box(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
                             Column(Modifier.fillMaxSize()) {
+                                if (i == 0 && !cfg.showClock && headerH > 0.dp) Spacer(Modifier.height(headerH))
                                 if (i == 0 && cfg.showClock) {
                                     ClockCard(cfg, clockBg, edit, onSettings, onRemoveClock)
                                     Spacer(Modifier.height(8.dp))
@@ -1112,7 +1115,7 @@ fun ClockCard(cfg: Cfg, bg: ImageBitmap?, edit: Boolean, onSettings: () -> Unit,
                 contentAlignment = Alignment.Center,
             ) { ModernGlyph("close", Color.White, 12.dp) }
         } else {
-            Box(
+            if (!LocalEditMode.current) Box(
                 Modifier.align(Alignment.TopEnd).padding(12.dp).size(38.dp).clip(CircleShape)
                     .background(Color.Black.copy(.32f)).clickable { onSettings() },
                 contentAlignment = Alignment.Center,
@@ -1135,13 +1138,7 @@ fun DrawerLayer(
     }
     Column(
         Modifier.fillMaxSize()
-            .graphicsLayer {
-                val v = p()
-                alpha = v
-                translationY = (1f - v) * 120.dp.toPx()
-                val sc = 1.04f - 0.04f * v
-                scaleX = sc; scaleY = sc
-            }
+            .graphicsLayer { alpha = p().coerceIn(0f, 1f) }
             // saat ada popup di atas drawer, drawer ikut di-blur (hanya diam, jadi murah)
             .then(if (blurred) Modifier.safeBlur(20.dp) else Modifier)
             .background(Color.Black.copy(.66f))
@@ -1337,10 +1334,10 @@ fun AppIcon(
             if (edit && badge != null) {
                 Box(
                     Modifier.align(Alignment.TopStart).offset((-5).dp, (-5).dp).size(22.dp).clip(CircleShape)
-                        .background(Color(0xFF6E6E73)).border(1.dp, Color.White.copy(.6f), CircleShape)
+                        .background(Color(0xF2E5E5EA)).border(0.5.dp, Color.Black.copy(.12f), CircleShape)
                         .clickable { badge() },
                     contentAlignment = Alignment.Center,
-                ) { ModernGlyph("minus", Color.White, 13.dp) }
+                ) { ModernGlyph("minus", Color(0xFF1C1C1E), 13.dp) }
             }
         }
         if (label) {
