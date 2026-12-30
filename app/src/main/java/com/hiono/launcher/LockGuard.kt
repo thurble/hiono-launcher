@@ -85,3 +85,34 @@ class LockA11yService : android.accessibilityservice.AccessibilityService() {
 
     override fun onInterrupt() {}
 }
+
+/**
+ * Layanan latar (dengan notifikasi kecil) yang menjaga proses Hiono tetap hidup walau recents dibersihkan,
+ * sehingga pemantau layar mati tetap bisa mengunci dan menahan bilah notifikasi.
+ */
+class LockKeepService : android.app.Service() {
+    override fun onBind(i: android.content.Intent?): android.os.IBinder? = null
+
+    override fun onStartCommand(i: android.content.Intent?, flags: Int, startId: Int): Int {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        val b = if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(
+                android.app.NotificationChannel("keep", "Layar kunci Hiono", android.app.NotificationManager.IMPORTANCE_MIN),
+            )
+            android.app.Notification.Builder(this, "keep")
+        } else {
+            @Suppress("DEPRECATION") android.app.Notification.Builder(this)
+        }
+        val n = b.setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+            .setContentTitle("Layar kunci Hiono aktif").setOngoing(true).build()
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 29) {
+                val type = if (Build.VERSION.SDK_INT >= 34) android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                else android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST
+                startForeground(7, n, type)
+            } else startForeground(7, n)
+        }
+        LockWatcher.start(application)
+        return START_STICKY
+    }
+}

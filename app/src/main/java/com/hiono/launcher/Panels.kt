@@ -7,6 +7,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -36,7 +37,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -63,6 +63,9 @@ import java.util.Locale
 
 /** true saat layar kunci Hiono sedang tampil. */
 var lockShown by mutableStateOf(false)
+
+/** Naik setiap layar mati; membuat layar kunci dimulai dari awal (tampilan jam, bukan kolom sandi yang tadi terbuka). */
+var lockEpoch by mutableIntStateOf(0)
 
 /** 0..1: seberapa terlihat beranda di balik layar kunci saat dibuka (supaya tidak ada kedip kosong). */
 var lockReveal by mutableFloatStateOf(0f)
@@ -103,7 +106,7 @@ fun GifBanner(key: Any, modifier: Modifier) {
 
 @Composable
 fun LockScreen() {
-    if (lockShown) LockCover()
+    if (lockShown) androidx.compose.runtime.key(lockEpoch) { LockCover() }
 }
 
 /**
@@ -124,6 +127,7 @@ object LockWatcher {
                     if (kg.isKeyguardLocked) lockShown = false else if (lockShown) bringFront(app)
                     return
                 }
+                lockEpoch++
                 lockShown = sp.getBoolean("lock", true)
                 if (lockShown) bringFront(app)
             }
@@ -246,23 +250,72 @@ private fun NotifCards(list: List<LockNotif>, showBody: Boolean) {
     val fmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         list.take(4).forEach { n ->
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-                    .background(Brush.verticalGradient(listOf(Color.White.copy(.24f), Color.White.copy(.10f))))
-                    .border(1.dp, Color.White.copy(.25f), RoundedCornerShape(22.dp)).padding(14.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(n.app, color = Color.White.copy(.8f), fontSize = 12.sp, maxLines = 1, modifier = Modifier.weight(1f))
-                    Text(fmt.format(Date(n.time)), color = Color.White.copy(.7f), fontSize = 12.sp)
+            androidx.compose.runtime.key(n.key) {
+                NotifCard(n, showBody, fmt) {
+                    lockNotifs = lockNotifs.filter { it.key != n.key }
+                    runCatching { notifService?.cancelNotification(n.key) }
                 }
-                Spacer(Modifier.height(3.dp))
-                if (showBody) {
-                    if (n.title.isNotBlank()) Text(n.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (n.text.isNotBlank()) Text(n.text, color = Color.White.copy(.9f), fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                } else Text("Notifikasi baru", color = Color.White, fontSize = 14.sp)
             }
         }
         if (list.size > 4) Text("+${list.size - 4} lainnya", color = Color.White.copy(.8f), fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+    }
+}
+
+@Composable
+private fun NotifCard(n: LockNotif, showBody: Boolean, fmt: SimpleDateFormat, onDismiss: () -> Unit) {
+    val off = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    var w by remember { mutableFloatStateOf(1f) }
+    val img = remember(n.image) { n.image?.asImageBitmap() }
+    val appIcon = remember(n.icon) { n.icon?.asImageBitmap() }
+    Column(
+        Modifier.fillMaxWidth()
+            .onSizeChanged { w = it.width.toFloat() }
+            .pointerInput(n.key) {
+                androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                    onDragEnd = {
+                        scope.launch {
+                            if (kotlin.math.abs(off.value) > w * .3f) {
+                                off.animateTo(if (off.value > 0) w else -w, tween(180, easing = FastOutSlowInEasing))
+                                onDismiss()
+                            } else off.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
+                        }
+                    },
+                    onDragCancel = { scope.launch { off.animateTo(0f, tween(220)) } },
+                ) { c, d ->
+                    c.consume()
+                    scope.launch { off.snapTo(off.value + d) }
+                }
+            }
+            .graphicsLayer {
+                translationX = off.value
+                alpha = 1f - (kotlin.math.abs(off.value) / w).coerceIn(0f, 1f) * .9f
+            }
+            .clip(RoundedCornerShape(22.dp))
+            .background(Brush.verticalGradient(listOf(Color.White.copy(.24f), Color.White.copy(.10f))))
+            .border(1.dp, Color.White.copy(.25f), RoundedCornerShape(22.dp)).padding(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (appIcon != null) {
+                Image(appIcon, null, Modifier.size(20.dp).clip(RoundedCornerShape(6.dp)))
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(n.app, color = Color.White.copy(.8f), fontSize = 12.sp, maxLines = 1, modifier = Modifier.weight(1f))
+            Text(fmt.format(Date(n.time)), color = Color.White.copy(.7f), fontSize = 12.sp)
+        }
+        Spacer(Modifier.height(3.dp))
+        if (showBody) {
+            if (n.title.isNotBlank()) Text(n.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (n.text.isNotBlank()) Text(n.text, color = Color.White.copy(.9f), fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (img != null) {
+                Spacer(Modifier.height(8.dp))
+                Image(
+                    img, null,
+                    Modifier.fillMaxWidth().heightIn(max = 170.dp).clip(RoundedCornerShape(14.dp)),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+        } else Text("Notifikasi baru", color = Color.White, fontSize = 14.sp)
     }
 }
 
@@ -678,6 +731,7 @@ fun LockSettings() {
     var notifBody by remember { mutableStateOf(sp.getBoolean("notifBody", false)) }
     var bio by remember { mutableStateOf(sp.getBoolean("bio", false)) }
     var blockBar by remember { mutableStateOf(sp.getBoolean("blockBar", true)) }
+    var keep by remember { mutableStateOf(sp.getBoolean("keep", true)) }
     val devSecure = remember { (ctx.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isDeviceSecure }
     var bioNote by remember { mutableStateOf("") }
     var pinSys by remember { mutableStateOf(sp.getBoolean("pinSys", false)) }
@@ -755,6 +809,7 @@ fun LockSettings() {
         }
         if (bioNote.isNotEmpty()) Text(bioNote, color = Color(0xFFFF453A), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
         SwitchRow("Blokir geser bilah notifikasi dan pengaturan cepat", blockBar) { blockBar = it; sp.edit().putBoolean("blockBar", it).apply() }
+        SwitchRow("Jaga layar kunci tetap aktif", keep) { keep = it; sp.edit().putBoolean("keep", it).apply(); syncKeepService(ctx) }
         ActionRow("Layanan aksesibilitas Hiono", if (a11yOn(ctx)) "Aktif: bilah notifikasi ditutup otomatis" else "Belum aktif. Ketuk untuk mengaktifkan") {
             ctx.open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
@@ -772,7 +827,7 @@ fun LockSettings() {
         )
     }
     Section("Layar kunci") {
-        SwitchRow("Layar kunci Hiono", on) { on = it; sp.edit().putBoolean("lock", it).apply() }
+        SwitchRow("Layar kunci Hiono", on) { on = it; sp.edit().putBoolean("lock", it).apply(); syncKeepService(ctx) }
         ActionRow("Izinkan tampil di atas aplikasi lain", if (Settings.canDrawOverlays(ctx)) "Sudah diizinkan" else "Belum diizinkan") {
             ctx.open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:${ctx.packageName}")))
         }
@@ -804,5 +859,15 @@ fun LockSettings() {
     }
     editor?.let { act ->
         CredentialEditor(sp, act, len) { editor = null; kind = mode(sp) }
+    }
+}
+
+/** Menyalakan atau mematikan layanan latar yang menjaga proses Hiono tetap hidup (agar layar kunci tetap bekerja setelah recents dibersihkan). */
+fun syncKeepService(ctx: Context) {
+    val sp = prefsLock(ctx)
+    val i = Intent(ctx, LockKeepService::class.java)
+    runCatching {
+        if (sp.getBoolean("lock", true) && sp.getBoolean("keep", true)) androidx.core.content.ContextCompat.startForegroundService(ctx, i)
+        else ctx.stopService(i)
     }
 }
