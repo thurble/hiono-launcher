@@ -124,6 +124,7 @@ data class WidgetItem(
     val color: Long = 0xFFFFFFFFL,
     val bgAlpha: Float = 0.45f,
     val page: Int = 0,
+    val frame: Boolean = true,
 )
 
 fun encodeWidgets(l: List<WidgetItem>): String {
@@ -135,7 +136,7 @@ fun encodeWidgets(l: List<WidgetItem>): String {
                 .put("x", it.x.toDouble()).put("y", it.y.toDouble())
                 .put("w", it.w.toDouble()).put("h", it.h.toDouble())
                 .put("text", it.text).put("color", it.color).put("bg", it.bgAlpha.toDouble())
-                .put("page", it.page)
+                .put("page", it.page).put("frame", it.frame)
         )
     }
     return arr.toString()
@@ -150,7 +151,7 @@ fun decodeWidgets(s: String): List<WidgetItem> {
             x = o.optDouble("x", 0.0).toFloat(), y = o.optDouble("y", 0.0).toFloat(),
             w = o.optDouble("w", 160.0).toFloat(), h = o.optDouble("h", 120.0).toFloat(),
             text = o.optString("text", ""), color = o.optLong("color", 0xFFFFFFFFL),
-            bgAlpha = o.optDouble("bg", 0.45).toFloat(), page = o.optInt("page", 0),
+            bgAlpha = o.optDouble("bg", 0.45).toFloat(), page = o.optInt("page", 0), frame = o.optBoolean("frame", true),
         )
     }.filter { it.kind == "sys" || it.kind == "clock" || it.kind == "banner" }
 }
@@ -498,7 +499,7 @@ private fun WidgetContent(item: WidgetItem, ctl: WidgetController) {
             // bungkus widget bawaan HP dengan kaca melengkung
             val (radius, alpha) = LocalWidgetGlass.current
             val sh = RoundedCornerShape(radius.dp)
-            Box(
+            if (!item.frame) Box(Modifier.fillMaxSize()) { SysWidget(item, ctl) } else Box(
                 Modifier.fillMaxSize().clip(sh)
                     .background(Brush.verticalGradient(listOf(Color.White.copy(alpha + .08f), Color.White.copy(alpha * .5f))))
                     .border(1.dp, Color.White.copy(.35f), sh).padding(6.dp),
@@ -1043,6 +1044,7 @@ fun WidgetStyleDialog(item: WidgetItem, onChange: (WidgetItem) -> Unit, onClose:
             SliderRow("Kepekatan latar", cur.bgAlpha * 100f, 0f..95f, { "${it.roundToInt()}%" }) {
                 cur = cur.copy(bgAlpha = it / 100f); onChange(cur)
             }
+            if (cur.kind == "sys") SwitchRow("Bungkus kaca iOS", cur.frame) { cur = cur.copy(frame = it); onChange(cur) }
             Box(
                 Modifier.align(Alignment.End).padding(end = 16.dp, top = 6.dp).height(36.dp)
                     .clip(RoundedCornerShape(18.dp)).background(themeText())

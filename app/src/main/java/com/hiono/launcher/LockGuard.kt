@@ -61,3 +61,27 @@ private fun collapsePanels(ctx: Context) {
         Class.forName("android.app.StatusBarManager").getMethod("collapsePanels").invoke(sb)
     }
 }
+
+fun a11yOn(ctx: Context): Boolean = runCatching {
+    (Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: "").contains("${ctx.packageName}/")
+}.getOrDefault(false)
+
+/**
+ * Saat layar kunci Hiono tampil dan jendela SystemUI muncul (bilah notifikasi ditarik), tutup bilah itu.
+ * Tidak membaca isi layar (canRetrieveWindowContent = false).
+ */
+class LockA11yService : android.accessibilityservice.AccessibilityService() {
+    private var last = 0L
+
+    override fun onAccessibilityEvent(e: android.view.accessibility.AccessibilityEvent?) {
+        if (e == null || !lockShown) return
+        if (e.packageName?.toString()?.contains("systemui") != true) return
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - last < 150) return
+        last = now
+        if (Build.VERSION.SDK_INT >= 31) performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+        else if (!bioBusy) performGlobalAction(GLOBAL_ACTION_BACK)
+    }
+
+    override fun onInterrupt() {}
+}

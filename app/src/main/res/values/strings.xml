@@ -1,1 +1,4 @@
-<resources><string name="app_name">Hiono</string></resources>
+<resources>
+    <string name="app_name">Hiono</string>
+    <string name="a11y_desc">Menutup bilah notifikasi dan pengaturan cepat saat layar kunci Hiono tampil. Tidak membaca isi layar.</string>
+</resources>

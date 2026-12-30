@@ -36,7 +36,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -63,6 +62,12 @@ import java.util.Locale
 
 /** true saat layar kunci Hiono sedang tampil. */
 var lockShown by mutableStateOf(false)
+
+/** 0..1: seberapa terlihat beranda di balik layar kunci saat dibuka (supaya tidak ada kedip kosong). */
+var lockReveal by mutableFloatStateOf(0f)
+
+/** true saat prompt sidik jari sedang tampil, agar layanan aksesibilitas tidak membatalkannya. */
+@Volatile var bioBusy = false
 
 private val glass = Color.White.copy(.18f)
 
@@ -118,7 +123,7 @@ object LockWatcher {
                     if (kg.isKeyguardLocked) lockShown = false else if (lockShown) bringFront(app)
                     return
                 }
-                lockShown = sp.getBoolean("lock", true) && (!kg.isDeviceSecure || mode(sp) != "none")
+                lockShown = sp.getBoolean("lock", true)
                 if (lockShown) bringFront(app)
             }
         }
@@ -192,10 +197,12 @@ private fun askFinger(ctx: Context, device: Boolean = false, onOk: () -> Unit) {
             device && Build.VERSION.SDK_INT == 29 -> { b.setSubtitle("Memakai kunci HP"); b.setDeviceCredentialAllowed(true) }
             else -> b.setNegativeButton("Batal", exec) { _, _ -> }
         }
+        bioBusy = true
         b.build().authenticate(
             android.os.CancellationSignal(), exec,
             object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) { onOk() }
+                override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) { bioBusy = false; onOk() }
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) { bioBusy = false }
             },
         )
     }
@@ -277,21 +284,30 @@ private fun LockCover() {
     val bioOn = remember { fingerKind || (sp.getBoolean("bio", false) && kind != "none" && bioOk) }
     val bg = remember { lockBgFile(ctx).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() } }
     var unlocking by remember { mutableStateOf(false) }
+    val bars = activity?.let { androidx.core.view.WindowCompat.getInsetsController(it.window, it.window.decorView) }
+    val all = androidx.core.view.WindowInsetsCompat.Type.systemBars()
     DisposableEffect(Unit) {
         val win = activity?.window
         // cuplikan layar dan pratinjau aplikasi terbaru diblokir selama layar kunci tampil
         win?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-        val bars = activity?.let { androidx.core.view.WindowCompat.getInsetsController(it.window, it.window.decorView) }
-        val all = androidx.core.view.WindowInsetsCompat.Type.systemBars()
         bars?.hide(all)
         onDispose {
             win?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
             bars?.show(all)
+            lockReveal = 0f
             runCatching { activity?.stopLockTask() }
         }
     }
     // sematkan layar: memblokir bilah notifikasi, tombol home dan aplikasi terbaru
-    LaunchedEffect(enterTick) { if (pinSys && !unlocking) runCatching { activity?.startLockTask() } }
+    // minta sematkan layar SEKALI per sesi layar kunci (tidak berulang tiap activity dimulai ulang)
+    var pinTried by remember { mutableStateOf(false) }
+    LaunchedEffect(enterTick) {
+        if (pinSys && !unlocking && !pinTried) {
+            pinTried = true
+            val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+            if (am.lockTaskModeState == android.app.ActivityManager.LOCK_TASK_MODE_NONE) runCatching { activity?.startLockTask() }
+        }
+    }
     var until by remember { mutableStateOf(sp.getLong("until", 0L)) }
     val remaining = ((until - now.time) / 1000L).coerceAtLeast(0L)
     var pad by remember { mutableStateOf(false) }
@@ -304,6 +320,7 @@ private fun LockCover() {
     fun cancelPad() { scope.launch { prog.animateTo(0f, tween(240, easing = FastOutSlowInEasing)); pad = false } }
     suspend fun unlock() {
         unlocking = true
+        bars?.show(all)
         enterTick++
         if (kind != "none") fade.animateTo(0f, tween(240))
         lockShown = false
@@ -322,7 +339,8 @@ private fun LockCover() {
         return false
     }
     LaunchedEffect(pad) { if (pad && bioOn && remaining == 0L) { delay(260); askFinger(ctx, useDevice) { attempt(true) } } }
-    fun shortcut(i: Intent) { runCatching { activity?.stopLockTask() }; ctx.open(i) }
+    fun shortcut(i: Intent) { runCatching { activity?.stopLockTask() }; pinTried = false; ctx.open(i) }
+    LaunchedEffect(Unit) { snapshotFlow { if (kind == "none") prog.value else 1f - fade.value }.collect { lockReveal = it } }
     val style = sp.getString("style", "kaca")
     val clockStyle = sp.getString("clockStyle", "ios") ?: "ios"
     val clockColor = lockColor(sp.getString("clockColor", "putih"))
@@ -348,8 +366,8 @@ private fun LockCover() {
                     onDragEnd = {
                         scope.launch {
                             if (pad) return@launch
-                            if (prog.value > (if (kind == "none") .22f else .3f)) {
-                                if (kind == "none") { prog.animateTo(1f, tween(300, easing = FastOutSlowInEasing)); unlock() }
+                            if (prog.value > .3f) {
+                                if (kind == "none") { bars?.show(all); prog.animateTo(1f, tween(280, easing = FastOutSlowInEasing)); unlock() }
                                 else { pad = true; prog.animateTo(1f, tween(280, easing = FastOutSlowInEasing)) }
                             } else prog.animateTo(0f, tween(240, easing = FastOutSlowInEasing))
                         }
@@ -358,14 +376,13 @@ private fun LockCover() {
                     c.consume()
                     if (!pad) {
                         dy = (dy + d).coerceAtMost(0f)
-                        val dist = size.height * (if (kind == "none") 1f else .35f)
+                        val dist = size.height * .35f
                         scope.launch { prog.snapTo((-dy / dist).coerceIn(0f, 1f)) }
                     }
                 }
             }
             .graphicsLayer {
-                alpha = fade.value
-                translationY = if (kind == "none") -prog.value * size.height else 0f
+                alpha = fade.value * (if (kind == "none") 1f - prog.value else 1f)
             }
             .clickable(remember { MutableInteractionSource() }, null) {},
     ) {
@@ -375,10 +392,8 @@ private fun LockCover() {
         Box(Modifier.fillMaxSize().padding(24.dp)) {
             if (homeVisible) Column(
                 Modifier.fillMaxSize().graphicsLayer {
-                    if (kind != "none") {
-                        translationY = -prog.value * size.height * .08f
-                        alpha = (1f - prog.value * 1.5f).coerceIn(0f, 1f)
-                    }
+                    translationY = -prog.value * size.height * .08f
+                    if (kind != "none") alpha = (1f - prog.value * 1.5f).coerceIn(0f, 1f)
                 },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -724,8 +739,8 @@ fun LockSettings() {
         ActionRow("Atur atau ganti sandi", "$len angka") { editor = "pin" }
         ActionRow("Atur atau ganti pola", "Minimal 4 titik") { editor = "pattern" }
         if (kind != "none") ActionRow("Hapus kunci", "Sandi dan pola dihapus") { editor = "remove" }
-        if (devSecure && kind != "none") Text(
-            "HP memakai kunci sendiri, jadi layar kunci Hiono dibuka dengan sidik jari atau kunci HP, bukan sandi Hiono.",
+        if ((devSecure && kind != "none") || kind == "finger") Text(
+            "Sidik jari harus sudah terdaftar di Pengaturan HP (Android mewajibkan PIN HP untuk itu). Hiono hanya memakainya untuk membuka layar kunci Hiono; layar kunci bawaan HP matikan lewat Opsi pengembang.",
             color = gray, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
         )
         if (kind != "finger") SwitchRow("Buka dengan sidik jari", bio) { want ->
@@ -739,6 +754,13 @@ fun LockSettings() {
         }
         if (bioNote.isNotEmpty()) Text(bioNote, color = Color(0xFFFF453A), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
         SwitchRow("Blokir geser bilah notifikasi dan pengaturan cepat", blockBar) { blockBar = it; sp.edit().putBoolean("blockBar", it).apply() }
+        ActionRow("Layanan aksesibilitas Hiono", if (a11yOn(ctx)) "Aktif: bilah notifikasi ditutup otomatis" else "Belum aktif. Ketuk untuk mengaktifkan") {
+            ctx.open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        Text(
+            "Layanan ini hanya menutup bilah notifikasi saat layar kunci Hiono tampil. Tidak membaca isi layar. Bila tombolnya abu-abu (Android 13+): Info aplikasi Hiono, menu titik tiga, Izinkan pengaturan terbatas.",
+            color = gray, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        )
         SwitchRow("Kunci sistem (sematkan layar)", pinSys) { pinSys = it; sp.edit().putBoolean("pinSys", it).apply() }
         ActionRow("Pengaturan keamanan HP", "Cari Penyematan layar, lalu aktifkan") { ctx.open(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
         Text(

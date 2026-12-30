@@ -83,7 +83,7 @@ fun SettingsScreen(
     onCfg: (Cfg) -> Unit, onBgPicked: () -> Unit, onClearBg: () -> Unit,
     onResetOrder: () -> Unit, onResetDock: () -> Unit,
     hidden: List<AppInfo>, onUnhide: (AppInfo) -> Unit, onFontPicked: () -> Unit, onClearFont: () -> Unit,
-    onClose: () -> Unit,
+    onClose: () -> Unit, widgets: WidgetController? = null,
 ) {
     val ctx = LocalContext.current
     var selectedCategory by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
@@ -196,6 +196,17 @@ fun SettingsScreen(
                 }
                 if (cat == "Jam & banner") {
                 Section("Widget bawaan HP") {
+                    val sysW = widgets?.items?.filter { it.kind == "sys" }.orEmpty()
+                    if (sysW.isEmpty()) androidx.compose.material3.Text(
+                        "Belum ada widget bawaan HP. Tambahkan lewat mode Edit, lalu atur di sini apakah dibungkus kaca iOS.",
+                        color = tSub(), fontSize = androidx.compose.ui.unit.TextUnit(12f, androidx.compose.ui.unit.TextUnitType.Sp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) else sysW.forEach { w ->
+                        val name = remember(w.appWidgetId) {
+                            runCatching { widgets?.manager?.getAppWidgetInfo(w.appWidgetId)?.loadLabel(ctx.packageManager)?.toString() }.getOrNull() ?: "Widget"
+                        }
+                        SwitchRow("Bungkus kaca iOS: $name", w.frame) { widgets?.update(w.copy(frame = it)) }
+                    }
                     SliderRow("Lengkungan sudut", cfg.widgetRadius.toFloat(), 0f..40f, { "${it.roundToInt()}" }) { onCfg(cfg.copy(widgetRadius = it.roundToInt())) }
                     SliderRow("Ketebalan kaca", cfg.widgetAlpha * 100f, 0f..60f, { "${it.roundToInt()}%" }) { onCfg(cfg.copy(widgetAlpha = it / 100f)) }
                 }

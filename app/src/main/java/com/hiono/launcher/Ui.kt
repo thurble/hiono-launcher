@@ -416,7 +416,7 @@ fun HionoApp(
     val lay = remember(blurOn) {
         val m = Modifier.graphicsLayer {
             val p = pAnim.value
-            alpha = if (lockShown) 0f else (1f - p).coerceIn(0f, 1f) * (1f - dimAnim.value)
+            alpha = if (lockShown) lockReveal else (1f - p).coerceIn(0f, 1f) * (1f - dimAnim.value)
             scaleX = 1f - p * 0.06f
             scaleY = 1f - p * 0.06f
         }
@@ -563,7 +563,7 @@ fun HionoApp(
             )
         }
         SettingsScreen(
-            visible = showSettings,
+            visible = showSettings, widgets = widgets,
             cfg = cfg, tick = tick, popupDark = popupDark,
             onPopupDark = { popupDark = it; popupThemePrefs.edit().putBoolean("dark", it).apply() },
             onCfg = { cfg = it; prefs.save(it) },
