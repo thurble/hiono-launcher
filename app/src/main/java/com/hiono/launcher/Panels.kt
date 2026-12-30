@@ -1,5 +1,14 @@
 package com.hiono.launcher
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import android.content.*
 import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
@@ -97,6 +106,13 @@ fun LockScreen() {
     if (lockShown) LockCover()
 }
 
+private fun mode(sp: SharedPreferences): String =
+    sp.getString("mode", null) ?: if (sp.getString("pin", null) != null) "pin" else "none"
+
+/** Lima salah berturut-turut: tunggu 30 detik, lalu dua kali lipat tiap salah, maksimal 15 menit. */
+private fun lockoutMs(fails: Int): Long =
+    if (fails < 5) 0L else minOf(30_000L shl (fails - 5).coerceAtMost(5), 900_000L)
+
 @Composable
 private fun LockCover() {
     val ctx = LocalContext.current
@@ -105,12 +121,19 @@ private fun LockCover() {
     BackHandler { }
     val activity = ctx as? android.app.Activity
     DisposableEffect(Unit) {
+        val win = activity?.window
+        // cuplikan layar dan pratinjau aplikasi terbaru diblokir selama layar kunci tampil
+        win?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         val bars = activity?.let { androidx.core.view.WindowCompat.getInsetsController(it.window, it.window.decorView) }
         val all = androidx.core.view.WindowInsetsCompat.Type.systemBars()
         bars?.hide(all)
-        onDispose { bars?.show(all) }
+        onDispose { win?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE); bars?.show(all) }
     }
-    val pin = remember { prefsLock(ctx).getString("pin", null) }
+    val sp = remember { prefsLock(ctx) }
+    val kind = remember { mode(sp) }
+    val pinLen = remember { sp.getInt("pinLenSaved", 4) }
+    var until by remember { mutableStateOf(sp.getLong("until", 0L)) }
+    val remaining = ((until - now.time) / 1000L).coerceAtLeast(0L)
     var pad by remember { mutableStateOf(false) }
     val offset = remember { Animatable(0f) }
     val fade = remember { Animatable(1f) }
@@ -120,16 +143,37 @@ private fun LockCover() {
         fade.animateTo(0f, tween(260))
         lockShown = false
     }
+    fun attempt(ok: Boolean): Boolean {
+        if (ok) {
+            sp.edit().putInt("fails", 0).putLong("until", 0L).apply()
+            scope.launch { unlock() }
+            return true
+        }
+        val f = sp.getInt("fails", 0) + 1
+        val wait = lockoutMs(f)
+        val u = if (wait > 0) System.currentTimeMillis() + wait else 0L
+        sp.edit().putInt("fails", f).putLong("until", u).apply()
+        until = u
+        return false
+    }
     val id = Locale("id", "ID")
+    val style = sp.getString("style", "kaca")
+    val clockSize = sp.getInt("clockSize", 92)
+    val pattern = if (sp.getBoolean("h24", true)) "HH:mm" else "h:mm"
+    val tint = when (style) {
+        "gelap" -> Color.Black.copy(.82f)
+        "terang" -> Color.White.copy(.35f)
+        else -> Color.Black.copy(.22f)
+    }
     Box(
         Modifier.fillMaxSize().graphicsLayer { alpha = fade.value }
-            .background(Color.Black.copy(if (pad) .6f else .22f))
+            .background(if (pad) tint.copy(alpha = (tint.alpha + .3f).coerceAtMost(.9f)) else tint)
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
                     onDragEnd = {
                         scope.launch {
                             if (offset.value < -200f) {
-                                if (pin == null) { offset.animateTo(-size.height.toFloat(), tween(280)); unlock() }
+                                if (kind == "none") { offset.animateTo(-size.height.toFloat(), tween(280)); unlock() }
                                 else { pad = true; offset.snapTo(0f) }
                             } else offset.animateTo(0f)
                         }
@@ -146,7 +190,7 @@ private fun LockCover() {
             ) {
                 Spacer(Modifier.height(72.dp))
                 Text(SimpleDateFormat("EEEE, d MMMM", id).format(now), color = Color.White, fontSize = 18.sp)
-                Text(SimpleDateFormat("HH:mm", id).format(now), color = Color.White, fontSize = 92.sp, fontWeight = FontWeight.SemiBold)
+                Text(SimpleDateFormat(pattern, id).format(now), color = Color.White, fontSize = clockSize.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
                 Text("Geser ke atas untuk membuka", color = Color.White, fontSize = 14.sp,
                     modifier = Modifier.clip(RoundedCornerShape(24.dp)).background(glass).padding(horizontal = 24.dp, vertical = 12.dp))
@@ -157,23 +201,57 @@ private fun LockCover() {
             pad, Modifier.align(Alignment.Center),
             enter = fadeIn(tween(220)) + slideInVertically(tween(280)) { it / 4 }, exit = fadeOut(),
         ) {
-            PinPad("Masukkan kode sandi", onCancel = { pad = false }) { typed ->
-                (hash(typed) == pin).also { ok -> if (ok) scope.launch { unlock() } }
+            if (remaining > 0) LockoutNotice(remaining) { pad = false }
+            else if (kind == "pattern") PatternPad("Gambar pola", onCancel = { pad = false }) {
+                attempt(hash("pola:$it") == sp.getString("pattern", null))
+            } else PinPad("Masukkan kode sandi", pinLen, onCancel = { pad = false }) {
+                attempt(hash(it) == sp.getString("pin", null))
             }
         }
     }
 }
 
-/** Papan sandi 4 angka. onDone mengembalikan false bila salah. */
 @Composable
-private fun PinPad(title: String, onCancel: () -> Unit, onDone: (String) -> Boolean) {
+private fun LockoutNotice(sec: Long, onCancel: () -> Unit) {
+    val text = if (sec >= 60) "${sec / 60} menit ${sec % 60} detik" else "$sec detik"
+    Column(
+        Modifier.clip(RoundedCornerShape(30.dp)).background(glass)
+            .border(1.dp, Color.White.copy(.3f), RoundedCornerShape(30.dp)).padding(28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Terlalu banyak percobaan", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(8.dp))
+        Text("Coba lagi dalam $text", color = Color.White.copy(.85f), fontSize = 14.sp)
+        Spacer(Modifier.height(18.dp))
+        Text("Tutup", color = Color.White, fontSize = 15.sp, modifier = Modifier.clickable { onCancel() }.padding(8.dp))
+    }
+}
+
+@Composable
+private fun GlassKey(onClick: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val s by animateFloatAsState(if (pressed) .9f else 1f, spring(stiffness = 500f), label = "key")
+    Box(
+        Modifier.size(76.dp).graphicsLayer { scaleX = s; scaleY = s }.clip(CircleShape)
+            .background(Brush.verticalGradient(listOf(Color.White.copy(if (pressed) .44f else .27f), Color.White.copy(if (pressed) .30f else .12f))))
+            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.55f), Color.White.copy(.08f))), CircleShape)
+            .clickable(src, null) { onClick() },
+        contentAlignment = Alignment.Center,
+        content = content,
+    )
+}
+
+/** Papan sandi. onDone mengembalikan false bila salah. */
+@Composable
+private fun PinPad(title: String, len: Int, onCancel: () -> Unit, onDone: (String) -> Boolean) {
     var typed by remember { mutableStateOf("") }
     val shake = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     fun press(d: String) {
-        if (typed.length >= 4) return
+        if (typed.length >= len) return
         typed += d
-        if (typed.length == 4) scope.launch {
+        if (typed.length == len) scope.launch {
             delay(120)
             val ok = onDone(typed)
             typed = ""
@@ -183,28 +261,151 @@ private fun PinPad(title: String, onCancel: () -> Unit, onDone: (String) -> Bool
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Row(
-            Modifier.padding(vertical = 22.dp).graphicsLayer { translationX = shake.value },
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            Modifier.padding(vertical = 24.dp).graphicsLayer { translationX = shake.value },
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            repeat(4) {
-                Box(Modifier.size(13.dp).clip(CircleShape).border(1.5.dp, Color.White, CircleShape)
-                    .background(if (it < typed.length) Color.White else Color.Transparent))
-            }
-        }
-        listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("0")).forEach { row ->
-            Row(Modifier.padding(vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                row.forEach { n ->
-                    Box(
-                        Modifier.size(74.dp).clip(CircleShape).background(glass)
-                            .border(1.dp, Color.White.copy(.25f), CircleShape).clickable { press(n) },
-                        contentAlignment = Alignment.Center,
-                    ) { Text(n, color = Color.White, fontSize = 30.sp) }
+            repeat(len) { i ->
+                val a by animateFloatAsState(if (i < typed.length) 1f else 0f, spring(dampingRatio = .5f, stiffness = 500f), label = "dot")
+                Box(Modifier.size(14.dp).clip(CircleShape).border(1.5.dp, Color.White, CircleShape), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size((14f * a).dp).clip(CircleShape).background(Color.White))
                 }
             }
         }
-        Row(Modifier.width(266.dp).padding(top = 14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Batal", color = Color.White, fontSize = 15.sp, modifier = Modifier.clickable { onCancel() }.padding(8.dp))
-            Text("Hapus", color = Color.White, fontSize = 15.sp, modifier = Modifier.clickable { typed = typed.dropLast(1) }.padding(8.dp))
+        listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9")).forEach { row ->
+            Row(Modifier.padding(vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                row.forEach { n -> GlassKey({ press(n) }) { Text(n, color = Color.White, fontSize = 30.sp) } }
+            }
+        }
+        Row(Modifier.padding(vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+            Box(Modifier.size(76.dp).clip(CircleShape).clickable { onCancel() }, contentAlignment = Alignment.Center) {
+                Text("Batal", color = Color.White, fontSize = 15.sp)
+            }
+            GlassKey({ press("0") }) { Text("0", color = Color.White, fontSize = 30.sp) }
+            Box(Modifier.size(76.dp).clip(CircleShape).clickable { typed = typed.dropLast(1) }, contentAlignment = Alignment.Center) {
+                Text("Hapus", color = Color.White, fontSize = 15.sp)
+            }
+        }
+    }
+}
+
+/** Pola 3x3, minimal 4 titik. onDone menerima urutan titik, mengembalikan false bila salah. */
+@Composable
+private fun PatternPad(title: String, onCancel: () -> Unit, onDone: (String) -> Boolean) {
+    val side = 270.dp
+    val cell = with(LocalDensity.current) { side.toPx() / 3f }
+    var path by remember { mutableStateOf(listOf<Int>()) }
+    var finger by remember { mutableStateOf<Offset?>(null) }
+    var bad by remember { mutableStateOf(false) }
+    var hint by remember { mutableStateOf("") }
+    val shake = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    fun center(i: Int) = Offset((i % 3 + .5f) * cell, (i / 3 + .5f) * cell)
+    fun hit(p: Offset) {
+        val i = (0..8).firstOrNull { (center(it) - p).getDistance() < cell * .32f } ?: return
+        if (i in path) return
+        val last = path.lastOrNull()
+        if (last != null) {
+            val ra = last / 3; val ca = last % 3; val rb = i / 3; val cb = i % 3
+            if ((ra + rb) % 2 == 0 && (ca + cb) % 2 == 0) {
+                val m = (ra + rb) / 2 * 3 + (ca + cb) / 2
+                if (m != last && m != i && m !in path) path = path + m
+            }
+        }
+        path = path + i
+    }
+    fun finish() {
+        finger = null
+        val p = path
+        if (p.isEmpty()) return
+        scope.launch {
+            val ok = if (p.size < 4) { hint = "Hubungkan minimal 4 titik"; false } else onDone(p.joinToString("-"))
+            if (!ok) {
+                bad = true
+                for (x in listOf(26f, -22f, 14f, -8f, 0f)) shake.animateTo(x, tween(55))
+                delay(250)
+            }
+            path = emptyList(); bad = false
+        }
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(18.dp))
+        Box(
+            Modifier.graphicsLayer { translationX = shake.value }.clip(RoundedCornerShape(38.dp))
+                .background(Brush.verticalGradient(listOf(Color.White.copy(.20f), Color.White.copy(.07f))))
+                .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.5f), Color.White.copy(.06f))), RoundedCornerShape(38.dp))
+                .padding(14.dp),
+        ) {
+            Box(
+                Modifier.size(side).pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragStart = { o -> path = emptyList(); bad = false; hint = ""; finger = o; hit(o) },
+                        onDrag = { change, _ -> change.consume(); finger = change.position; hit(change.position) },
+                        onDragEnd = { finish() },
+                        onDragCancel = { finish() },
+                    )
+                },
+            ) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val col = if (bad) Color(0xFFFF453A) else Color.White
+                    val w = 5.dp.toPx()
+                    for (k in 0 until path.size - 1) drawLine(col.copy(.8f), center(path[k]), center(path[k + 1]), w, StrokeCap.Round)
+                    val f = finger
+                    if (path.isNotEmpty() && f != null) drawLine(col.copy(.5f), center(path.last()), f, w, StrokeCap.Round)
+                    for (i in 0..8) {
+                        if (i in path) {
+                            drawCircle(col.copy(.22f), 24.dp.toPx(), center(i))
+                            drawCircle(col, 9.dp.toPx(), center(i))
+                        } else {
+                            drawCircle(Color.White.copy(.18f), 14.dp.toPx(), center(i))
+                            drawCircle(Color.White.copy(.55f), 14.dp.toPx(), center(i), style = Stroke(1.5.dp.toPx()))
+                        }
+                    }
+                }
+            }
+        }
+        Text(hint, color = Color(0xFFFF453A), fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp).height(20.dp))
+        Text("Batal", color = Color.White, fontSize = 15.sp, modifier = Modifier.clickable { onCancel() }.padding(10.dp))
+    }
+}
+
+/** action: "pin", "pattern", atau "remove". Meminta kunci lama dulu bila sudah ada. */
+@Composable
+private fun CredentialEditor(sp: SharedPreferences, action: String, newLen: Int, onClose: () -> Unit) {
+    val current = remember { mode(sp) }
+    var stage by remember { mutableStateOf(if (current == "none") "new" else "verify") }
+    var first by remember { mutableStateOf<String?>(null) }
+    val oldLen = sp.getInt("pinLenSaved", 4)
+    fun save(secret: String) {
+        val e = sp.edit()
+        if (action == "pin") e.putString("pin", hash(secret)).putInt("pinLenSaved", newLen).putString("mode", "pin")
+        else e.putString("pattern", hash("pola:$secret")).putString("mode", "pattern")
+        e.putInt("fails", 0).putLong("until", 0L).apply()
+    }
+    fun verified(ok: Boolean): Boolean {
+        if (!ok) return false
+        if (action == "remove") {
+            sp.edit().remove("pin").remove("pattern").putString("mode", "none").apply()
+            onClose()
+        } else stage = "new"
+        return true
+    }
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color(0xF20A0D14)), contentAlignment = Alignment.Center) {
+            when (stage) {
+                "verify" -> if (current == "pattern") PatternPad("Gambar pola lama", onClose) {
+                    verified(hash("pola:$it") == sp.getString("pattern", null))
+                } else PinPad("Masukkan sandi lama", oldLen, onClose) {
+                    verified(hash(it) == sp.getString("pin", null))
+                }
+                "new" -> if (action == "pattern") PatternPad("Buat pola baru", onClose) { first = it; stage = "confirm"; true }
+                else PinPad("Buat kode sandi", newLen, onClose) { first = it; stage = "confirm"; true }
+                else -> if (action == "pattern") PatternPad("Ulangi pola", onClose) {
+                    (it == first).also { ok -> if (ok) { save(it); onClose() } else { first = null; stage = "new" } }
+                } else PinPad("Ulangi kode sandi", newLen, onClose) {
+                    (it == first).also { ok -> if (ok) { save(it); onClose() } else { first = null; stage = "new" } }
+                }
+            }
         }
     }
 }
@@ -214,13 +415,41 @@ fun LockSettings() {
     val ctx = LocalContext.current
     val sp = remember { prefsLock(ctx) }
     var on by remember { mutableStateOf(sp.getBoolean("lock", true)) }
-    var pin by remember { mutableStateOf(sp.getString("pin", null)) }
-    var editing by remember { mutableStateOf(false) }
-    var first by remember { mutableStateOf<String?>(null) }
+    var kind by remember { mutableStateOf(mode(sp)) }
+    var len by remember { mutableStateOf(sp.getInt("pinLen", 4)) }
+    var editor by remember { mutableStateOf<String?>(null) }
     var guide by remember { mutableStateOf(false) }
+    var style by remember { mutableStateOf(sp.getString("style", "kaca") ?: "kaca") }
+    var clockSize by remember { mutableStateOf(sp.getInt("clockSize", 92)) }
+    var h24 by remember { mutableStateOf(sp.getBoolean("h24", true)) }
+    Section("Gaya layar kunci") {
+        ChipsRow("Latar", listOf("Kaca" to "kaca", "Gelap" to "gelap", "Terang" to "terang"), style) {
+            style = it; sp.edit().putString("style", it).apply()
+        }
+        SliderRow("Ukuran jam", clockSize.toFloat(), 56f..120f, { "${it.toInt()}" }) {
+            clockSize = it.toInt(); sp.edit().putInt("clockSize", clockSize).apply()
+        }
+        SwitchRow("Jam 24 jam", h24) { h24 = it; sp.edit().putBoolean("h24", it).apply() }
+    }
+    Section("Keamanan") {
+        ChipsRow("Jenis kunci", listOf("Tanpa" to "none", "Sandi" to "pin", "Pola" to "pattern"), kind) { want ->
+            when (want) {
+                "none" -> editor = "remove"
+                "pin" -> if (sp.getString("pin", null) != null) { sp.edit().putString("mode", "pin").apply(); kind = "pin" } else editor = "pin"
+                else -> if (sp.getString("pattern", null) != null) { sp.edit().putString("mode", "pattern").apply(); kind = "pattern" } else editor = "pattern"
+            }
+        }
+        ChipsRow("Panjang sandi", listOf("4 angka" to 4, "6 angka" to 6), len) { len = it; sp.edit().putInt("pinLen", it).apply() }
+        ActionRow("Atur atau ganti sandi", "$len angka") { editor = "pin" }
+        ActionRow("Atur atau ganti pola", "Minimal 4 titik") { editor = "pattern" }
+        if (kind != "none") ActionRow("Hapus kunci", "Sandi dan pola dihapus") { editor = "remove" }
+        Text(
+            "Salah 5 kali berturut-turut: layar terkunci 30 detik, lalu makin lama sampai 15 menit. Cuplikan layar diblokir saat layar kunci tampil.",
+            color = Color.Gray, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        )
+    }
     Section("Layar kunci") {
         SwitchRow("Layar kunci Hiono", on) { on = it; sp.edit().putBoolean("lock", it).apply() }
-        ActionRow(if (pin == null) "Atur kode sandi" else "Hapus kode sandi", "Sandi 4 angka") { first = null; editing = true }
         ActionRow("Izinkan tampil di atas aplikasi lain", if (Settings.canDrawOverlays(ctx)) "Sudah diizinkan" else "Belum diizinkan") {
             ctx.open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:${ctx.packageName}")))
         }
@@ -229,27 +458,28 @@ fun LockSettings() {
         }
         ActionRow("Coba layar kunci", "Tampilkan sekarang") { lockShown = true }
         ActionRow("Tutorial", if (guide) "Ketuk untuk menutup" else "Cara memakai layar kunci") { guide = !guide }
-        if (guide) Text(
-            "1. Jadikan Hiono sebagai launcher default.\n" +
-                "2. Izinkan tampil di atas aplikasi lain.\n" +
-                "3. Buka Pengaturan, Pengaturan Tambahan, Opsi pengembang, lalu aktifkan Jangan gunakan layar kunci.\n" +
-                "4. Atur kode sandi, lalu matikan dan nyalakan layar.\n\n" +
-                "Catatan: ini bukan pengaman sistem. Sandi bisa dilewati lewat restart, bilah notifikasi, atau tombol aplikasi terbaru. " +
-                "Jika lupa sandi, restart HP.",
-            color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(16.dp),
-        )
-    }
-    if (editing) Dialog({ editing = false }, DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color(0xF20A0D14)), contentAlignment = Alignment.Center) {
-            val title = if (pin != null) "Masukkan sandi lama" else if (first == null) "Buat kode sandi" else "Ulangi kode sandi"
-            PinPad(title, onCancel = { editing = false }) { typed ->
-                when {
-                    pin != null -> (hash(typed) == pin).also { if (it) { sp.edit().remove("pin").apply(); pin = null; editing = false } }
-                    first == null -> { first = typed; true }
-                    typed == first -> { pin = hash(typed); sp.edit().putString("pin", pin).apply(); editing = false; true }
-                    else -> { first = null; false }
-                }
-            }
+        if (guide) Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            val gray = Color.Gray
+            Text("1. Jadikan Hiono sebagai launcher default, lalu ketuk Izinkan tampil di atas aplikasi lain.", color = gray, fontSize = 13.sp)
+            Text("2. Buka Pengaturan HP, Pengaturan Tambahan, lalu ketuk Opsi pengembang.", color = gray, fontSize = 13.sp)
+            Image(
+                androidx.compose.ui.res.painterResource(R.drawable.tutor_1), "Langkah 1",
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)), contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
+            )
+            Text("3. Aktifkan sakelar Jangan gunakan layar kunci.", color = gray, fontSize = 13.sp)
+            Image(
+                androidx.compose.ui.res.painterResource(R.drawable.tutor_2), "Langkah 2",
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)), contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
+            )
+            Text("4. Kembali ke Hiono, pilih jenis kunci (sandi atau pola), lalu matikan dan nyalakan layar untuk mencoba.", color = gray, fontSize = 13.sp)
+            Text(
+                "Catatan: ini bukan pengaman sistem. Sandi bisa dilewati lewat restart atau bilah notifikasi. " +
+                    "Jika lupa sandi, restart HP. Nama menu bisa berbeda di tiap HP.",
+                color = gray, fontSize = 12.sp,
+            )
         }
+    }
+    editor?.let { act ->
+        CredentialEditor(sp, act, len) { editor = null; kind = mode(sp) }
     }
 }

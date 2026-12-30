@@ -161,7 +161,7 @@ fun SettingsScreen(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 14.dp, bottom = 44.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                if (cat == null) LockSettings()
+                if (cat == "Layar kunci") LockSettings()
                 if (cat == "Tema") {
                 Section("Tema") {
                     ChipsRow("Mode tampilan", listOf("Cerah (putih)" to false, "Gelap (hitam)" to true), popupDark, onPopupDark)
@@ -343,7 +343,7 @@ fun SettingsScreen(
 private fun ColumnScope.SettingsList(onSelect: (String) -> Unit) {
     val groups = listOf(
         "Tampilan" to listOf(
-            "Tema" to "theme", "Grid & ikon" to "grid",
+            "Layar kunci" to "lock", "Tema" to "theme", "Grid & ikon" to "grid",
             "Teks" to "text", "Jam & banner" to "clock", "Dock" to "dock",
         ),
         "Fitur" to listOf(
