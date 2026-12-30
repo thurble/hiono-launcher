@@ -195,8 +195,12 @@ fun SettingsScreen(
                 }
                 }
                 if (cat == "Jam & banner") {
+                Section("Widget bawaan HP") {
+                    SliderRow("Lengkungan sudut", cfg.widgetRadius.toFloat(), 0f..40f, { "${it.roundToInt()}" }) { onCfg(cfg.copy(widgetRadius = it.roundToInt())) }
+                    SliderRow("Ketebalan kaca", cfg.widgetAlpha * 100f, 0f..60f, { "${it.roundToInt()}%" }) { onCfg(cfg.copy(widgetAlpha = it / 100f)) }
+                }
                 Section("Jam dan banner") {
-                    SwitchRow("Tampilkan jam & banner", cfg.showClock) { onCfg(cfg.copy(showClock = it)) }
+                    ActionRow("Tambah jam & banner", "Geser atau hapus lewat mode edit") { onCfg(cfg.copy(showClock = true)) }
                     ChipsRow(
                         "Latar jam",
                         listOf("Kaca" to "glass", "Warna" to "color", "Banner" to "image", "Tanpa" to "none"),
@@ -307,8 +311,12 @@ fun SettingsScreen(
                 }
                 if (cat == "Tentang") {
                 Section("Tentang") {
+                    val about = androidx.compose.ui.platform.LocalContext.current
+                    val version = remember {
+                        runCatching { about.packageManager.getPackageInfo(about.packageName, 0).versionName }.getOrNull().orEmpty()
+                    }
                     Text(
-                        "Hiono Launcher 1.6", color = tText(), fontSize = 16.sp, fontWeight = FontWeight.Medium,
+                        "Hiono Launcher $version", color = tText(), fontSize = 16.sp, fontWeight = FontWeight.Medium,
                         textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
                     )
                     Text(

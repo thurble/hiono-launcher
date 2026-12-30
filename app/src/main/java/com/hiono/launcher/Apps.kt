@@ -85,6 +85,8 @@ data class Cfg(
     val clockColor: Long = 0xFF0A84FFL,
     val clockAlpha: Float = 0.55f,
     val clockRadius: Int = 30,
+    val widgetRadius: Int = 24,
+    val widgetAlpha: Float = .16f,
     val clockTextColor: Long = 0xFFFFFFFFL,
     val clockSize: Int = 60,
     val clockAlign: String = "start",
@@ -127,7 +129,7 @@ fun launchApp(ctx: Context, app: AppInfo, from: android.graphics.Rect? = null) {
     val opts = runCatching {
         val act = ctx.findActivity()
         if (from != null && act != null && from.width() > 0) {
-            android.app.ActivityOptions.makeScaleUpAnimation(
+            android.app.ActivityOptions.makeClipRevealAnimation(
                 act.window.decorView, from.left, from.top, from.width(), from.height(),
             ).toBundle()
         } else null
@@ -279,6 +281,8 @@ class Prefs(ctx: Context) {
             clockColor = sp.getLong("clockColor", d.clockColor),
             clockAlpha = sp.getFloat("clockAlpha", d.clockAlpha),
             clockRadius = sp.getInt("clockRadius", d.clockRadius),
+            widgetRadius = sp.getInt("widgetRadius", d.widgetRadius),
+            widgetAlpha = sp.getFloat("widgetAlpha", d.widgetAlpha),
             clockTextColor = sp.getLong("clockTextColor", d.clockTextColor),
             clockSize = sp.getInt("clockSize", d.clockSize),
             clockAlign = sp.getString("clockAlign", d.clockAlign) ?: d.clockAlign,
@@ -307,6 +311,7 @@ class Prefs(ctx: Context) {
             .putInt("dockIcon", c.dockIcon).putFloat("dockAlpha", c.dockAlpha)
             .putString("clockStyle", c.clockStyle).putLong("clockColor", c.clockColor)
             .putFloat("clockAlpha", c.clockAlpha).putInt("clockRadius", c.clockRadius)
+            .putInt("widgetRadius", c.widgetRadius).putFloat("widgetAlpha", c.widgetAlpha)
             .putLong("clockTextColor", c.clockTextColor).putInt("clockSize", c.clockSize)
             .putString("clockAlign", c.clockAlign).putBoolean("clock24", c.clock24)
             .putBoolean("showDate", c.showDate)

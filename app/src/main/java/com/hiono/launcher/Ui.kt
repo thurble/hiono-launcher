@@ -2,6 +2,7 @@
 
 package com.hiono.launcher
 
+import androidx.compose.material3.LocalTextStyle
 import android.app.Activity
 import android.os.Build
 import android.os.SystemClock
@@ -355,8 +356,8 @@ fun HionoApp(
         prefs.setOrder(keys)
     }
     fun saveFolders(l: List<Folder>) { folders = l; prefs.setFolders(l) }
-    fun newFolder(name: String, keys: List<String>) {
-        if (keys.isEmpty()) return
+    fun newFolder(name: String, keys: List<String>): String? {
+        if (keys.isEmpty()) return null
         val f = Folder(java.util.UUID.randomUUID().toString().take(8), name.trim().ifBlank { "Folder" }, keys)
         val ks = ordered.map { it.key }.toMutableList()
         val at = ks.indexOfFirst { it in keys }.coerceAtLeast(0)
@@ -365,6 +366,7 @@ fun HionoApp(
         order = ks
         prefs.setOrder(ks)
         saveFolders(folders + f)
+        return f.asApp().key
     }
     fun leaveFolder(key: String) {
         val l = folders.mapNotNull { f ->
@@ -417,7 +419,7 @@ fun HionoApp(
     val lay = remember(blurOn) {
         val m = Modifier.graphicsLayer {
             val p = pAnim.value
-            alpha = (1f - p * 0.85f) * (1f - dimAnim.value)
+            alpha = (1f - p).coerceIn(0f, 1f) * (1f - dimAnim.value)
             scaleX = 1f - p * 0.06f
             scaleY = 1f - p * 0.06f
         }
@@ -435,10 +437,20 @@ fun HionoApp(
         LabelStyle(cfg.labelSize, Color(cfg.labelColor), cfg.labelBold)
     }
     val tracking = if (cfg.font == "ios") (-0.2).sp else 0.sp
+    LaunchedEffect(cfg.showClock) {
+        if (cfg.showClock) {
+            widgets.addBanner(clockCardHeight(cfg).value)
+            cfg = cfg.copy(showClock = false).also { prefs.save(it) }
+        }
+    }
     val clockTopY = if (curPage == 0 && cfg.showClock) clockCardHeight(cfg).value + 8f else 0f
 
     ProvideTextStyle(TextStyle(fontFamily = font, letterSpacing = tracking)) {
+    val baseDensity = LocalDensity.current
     CompositionLocalProvider(
+        LocalDensity provides androidx.compose.ui.unit.Density(baseDensity.density, baseDensity.fontScale.coerceAtMost(1.1f)),
+        LocalBanner provides { ClockCard(cfg, clockBg, false, { showSettings = true }, {}) },
+        LocalWidgetGlass provides (cfg.widgetRadius to cfg.widgetAlpha),
         LocalBlurOk provides blurOk, LocalPopupDark provides popupDark,
         LocalEditMode provides edit, LocalJiggle provides jig,
         LocalRemovingApps provides (removingKeys + uninstalling),
@@ -460,6 +472,12 @@ fun HionoApp(
             onPage = { curPage = it },
             onSearch = { setDrawer(true) }, onSettings = { showSettings = true },
             onLaunch = open, onMenu = { menuApp = it },
+            onStack = { target, app ->
+                if (target.isFolder) {
+                    saveFolders(folders.map { if (it.id == target.cls && app.key !in it.keys) it.copy(keys = it.keys + app.key) else it })
+                    null
+                } else newFolder("Folder", listOf(target.key, app.key))
+            },
             onDock = { saveDock(it) }, onReorder = { a, b -> reorder(a, b) }, modifier = lay,
         )
         if (drawerVisible) Box(Modifier.graphicsLayer { alpha = 1f - dimAnim.value }) {
@@ -580,6 +598,8 @@ fun HionoApp(
 // ---------------------------------------------------------------- layar utama
 
 /** Bagi aplikasi ke halaman; sel yang tertutup widget dilewati (ikon mengalir di sekitar widget). */
+var enterTick by mutableIntStateOf(0)
+
 private var posTick by mutableIntStateOf(0)
 
 private fun layoutPages(
@@ -662,13 +682,14 @@ fun StandardHome(
     rest: List<AppInfo>, dock: List<AppInfo>, cfg: Cfg, clockBg: ImageBitmap?, ctl: WidgetController,
     edit: Boolean, setEdit: (Boolean) -> Unit, onStyleWidget: (WidgetItem) -> Unit, onRemoveClock: () -> Unit,
     onPage: (Int) -> Unit, onSearch: () -> Unit, onSettings: () -> Unit, onLaunch: (AppInfo) -> Unit,
-    onMenu: (AppInfo) -> Unit, onDock: (List<AppInfo>) -> Unit, onReorder: (String, String) -> Unit,
+    onMenu: (AppInfo) -> Unit, onDock: (List<AppInfo>) -> Unit, onReorder: (String, String) -> Unit, onStack: (AppInfo, AppInfo) -> String?,
     modifier: Modifier = Modifier,
 ) {
     val bounds = remember { HashMap<String, Rect>() }
     val prefs = LocalContext.current.applicationContext.let { c -> remember { Prefs(c) } }
     var saved by remember(posTick) { mutableStateOf(prefs.positions()) }
     val grids = remember { HashMap<Int, Rect>() } // kiri, atas, lebar sel, tinggi sel
+    val stack = rememberUpdatedState(onStack)
     val dropCell = remember { arrayOfNulls<(AppInfo, Offset, Boolean) -> Unit>(1) }
     val pageScope = rememberCoroutineScope()
     val slots = remember { HashMap<String, Rect>() }
@@ -748,8 +769,6 @@ fun StandardHome(
             Modifier.fillMaxSize()
                 // mode edit: layar sedikit mengecil seperti iOS, memberi ruang bagi bilah edit
                 .graphicsLayer {
-                    val sc = 1f - 0.07f * editT
-                    scaleX = sc; scaleY = sc
                     translationY = 14.dp.toPx() * editT
                 }
                 .windowInsetsPadding(WindowInsets.systemBars)
@@ -761,7 +780,7 @@ fun StandardHome(
                 val areaW = maxWidth - 36.dp
                 val cellH = pageH / cfg.rows
                 val headerH = if (cfg.showClock) clockCardHeight(cfg) + 8.dp else 0.dp
-                val minCell = cfg.iconSize.dp + if (cfg.showLabel) 28.dp else 12.dp
+                val minCell = cfg.iconSize.dp + if (cfg.showLabel) (cfg.labelSize * 1.6f + 16f).dp else 12.dp
                 val rows0 = ((pageH - headerH) / minCell).toInt().coerceIn(1, cfg.rows)
                 val cellH0 = if (cfg.showClock) (pageH - headerH) / rows0 else cellH
                 val wItems = ctl.items
@@ -788,6 +807,18 @@ fun StandardHome(
                         val cell = row * cfg.cols + col
                         val other = pages.getOrNull(p)?.getOrNull(cell)
                         if (other?.key == app.key) return@drop
+                        // dilepas tepat di tengah ikon lain = gabung jadi folder
+                        val fx = (at.x - g.left) / g.width - col
+                        val fy = (at.y - g.top) / g.height - row
+                        if (other != null && !app.isFolder && fx in .25f.. .75f && fy in .15f.. .75f) {
+                            val folderKey = stack.value(other, app)
+                            val nm = HashMap(saved)
+                            nm.remove(app.key)
+                            if (folderKey != null) { nm.remove(other.key); nm[folderKey] = p to cell }
+                            saved = nm
+                            prefs.setPositions(nm)
+                            return@drop
+                        }
                         val m = HashMap(saved)
                         val old = if (fromDock) null else m[app.key]
                         if (other != null) { if (old != null) m[other.key] = old else m.remove(app.key) }
@@ -1063,12 +1094,12 @@ fun ClockCard(cfg: Cfg, bg: ImageBitmap?, edit: Boolean, onSettings: () -> Unit,
             ) {
                 Text(
                     now.format(timeFmt), color = txt, fontSize = cfg.clockSize.sp, fontWeight = FontWeight.Light,
-                    style = TextStyle(shadow = shadow),
+                    style = LocalTextStyle.current.copy(shadow = shadow),
                 )
                 if (cfg.showDate) {
                     Text(
                         now.format(dateFmt), color = txt.copy(alpha = .85f), fontSize = 16.sp,
-                        style = TextStyle(shadow = shadow),
+                        style = LocalTextStyle.current.copy(shadow = shadow),
                     )
                 }
             }
@@ -1113,7 +1144,7 @@ fun DrawerLayer(
             }
             // saat ada popup di atas drawer, drawer ikut di-blur (hanya diam, jadi murah)
             .then(if (blurred) Modifier.safeBlur(20.dp) else Modifier)
-            .background(Color.Black.copy(.48f))
+            .background(Color.Black.copy(.66f))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
             .windowInsetsPadding(WindowInsets.systemBars)
             .imePadding(),
@@ -1177,6 +1208,8 @@ fun FolderIcon(app: AppInfo, size: Dp) {
     val ctx = LocalContext.current.applicationContext
     val list = LocalFolderApps.current[app.cls].orEmpty().take(9)
     val iconShape = LocalIconShape.current
+    val pop = remember { androidx.compose.animation.core.Animatable(.6f) }
+    LaunchedEffect(app.key, list.size) { pop.snapTo(.8f); pop.animateTo(1f, spring(dampingRatio = .5f, stiffness = 400f)) }
     val minis by produceState(emptyList<ImageBitmap>(), list.map { it.key }) {
         value = list.map { IconCache.get(ctx, it) }
     }
@@ -1185,7 +1218,7 @@ fun FolderIcon(app: AppInfo, size: Dp) {
     // ikon mini dipotong membulat rapi (bukan kotak) dengan jarak sama rata
     val miniShape = RoundedCornerShape(mini * 0.3f)
     Box(
-        Modifier.size(size).clip(iconShape)
+        Modifier.size(size).graphicsLayer { scaleX = pop.value; scaleY = pop.value }.clip(iconShape)
             .background(Color.Black.copy(.38f))
             .background(Brush.verticalGradient(listOf(Color.White.copy(.30f), Color.White.copy(.08f))))
             .border(0.8.dp, Brush.verticalGradient(listOf(Color.White.copy(.55f), Color.White.copy(.10f))), iconShape)
@@ -1235,6 +1268,13 @@ fun AppIcon(
     val hold by rememberUpdatedState(onLong)
     val drag by rememberUpdatedState(onDragStart)
     val rectRef = remember { arrayOfNulls<Rect>(1) }
+    val enter = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(enterTick) {
+        enter.snapTo(0f)
+        // berurutan dari atas ke bawah
+        kotlinx.coroutines.delay(((rectRef[0]?.top ?: 0f) / 9f).toLong().coerceIn(0L, 220L))
+        enter.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 320f))
+    }
     if (bounds != null) {
         DisposableEffect(app.key) { onDispose { bounds.remove(app.key) } }
     }
@@ -1243,8 +1283,9 @@ fun AppIcon(
             .onGloballyPositioned { rectRef[0] = it.boundsInRoot(); bounds?.put(app.key, it.boundsInRoot()) }
             .graphicsLayer {
                 val exitScale = 0.72f + 0.28f * exitProgress.value
-                scaleX = s.value * exitScale; scaleY = s.value * exitScale
-                alpha = if (hidden) 0f else exitProgress.value
+                val inScale = 0.7f + 0.3f * enter.value
+                scaleX = s.value * exitScale * inScale; scaleY = s.value * exitScale * inScale
+                alpha = if (hidden) 0f else exitProgress.value * enter.value.coerceIn(0f, 1f)
                 if (edit) rotationZ = jig.value * 1.8f * ph
             }
             .pointerInput(app.key) {
@@ -1308,7 +1349,7 @@ fun AppIcon(
                 app.label, color = lbl.color, fontSize = lbl.size.sp, maxLines = 1,
                 fontWeight = if (lbl.bold) FontWeight.SemiBold else FontWeight.Medium,
                 overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                style = TextStyle(shadow = if (lbl.color.luminance() > 0.5f) Shadow(Color.Black.copy(.6f), Offset(0f, 1f), 4f) else null),
+                style = LocalTextStyle.current.copy(shadow = if (lbl.color.luminance() > 0.5f) Shadow(Color.Black.copy(.6f), Offset(0f, 1f), 4f) else null),
                 modifier = Modifier.padding(horizontal = 2.dp),
             )
         }
@@ -1634,8 +1675,15 @@ private fun MenuSymbol(text: String, color: Color) {
                 line(.92f, .32f, .92f, .82f); line(.92f, .82f, .08f, .82f); line(.08f, .82f, .08f, .2f)
             }
             "hide" -> {
-                drawOval(color, Offset(w * .06f, w * .25f), androidx.compose.ui.geometry.Size(w * .88f, w * .5f), style = st)
-                drawCircle(color, w * .11f, style = st); line(.15f, .88f, .85f, .12f)
+                val eye = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * .04f, w * .5f)
+                    quadraticBezierTo(w * .5f, w * .02f, w * .96f, w * .5f)
+                    quadraticBezierTo(w * .5f, w * .98f, w * .04f, w * .5f)
+                    close()
+                }
+                drawPath(eye, color, style = st)
+                drawCircle(color, w * .13f)
+                line(.16f, .9f, .84f, .1f)
             }
             else -> {
                 line(.14f, .24f, .86f, .24f); line(.38f, .1f, .62f, .1f); line(.24f, .24f, .3f, .9f)

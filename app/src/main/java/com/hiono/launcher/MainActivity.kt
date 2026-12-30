@@ -181,6 +181,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        enterTick++
         if (Build.VERSION.SDK_INT >= 31) {
             blurOk = windowManager.isCrossWindowBlurEnabled
             windowManager.addCrossWindowBlurEnabledListener(mainExecutor, blurListener)

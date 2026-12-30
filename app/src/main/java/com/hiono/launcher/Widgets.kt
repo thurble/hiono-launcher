@@ -158,7 +158,7 @@ fun decodeWidgets(s: String): List<WidgetItem> {
             text = o.optString("text", ""), color = o.optLong("color", 0xFFFFFFFFL),
             bgAlpha = o.optDouble("bg", 0.45).toFloat(), page = o.optInt("page", 0),
         )
-    }.filter { it.kind == "sys" || it.kind == "clock" }
+    }.filter { it.kind == "sys" || it.kind == "clock" || it.kind == "banner" }
 }
 
 /** Mengurus AppWidgetHost (widget bawaan HP) + daftar widget yang ditempatkan di halaman widget. */
@@ -218,6 +218,12 @@ class WidgetController(private val activity: Activity, private val prefs: Prefs)
         if (i.kind == "sys" && i.appWidgetId >= 0) runCatching { host.deleteAppWidgetId(i.appWidgetId) }
         if (i.kind == "photo") runCatching { widgetPhotoFile(activity, i.uid).delete() }
         save(items.filter { it.uid != i.uid })
+    }
+
+    fun addBanner(height: Float) {
+        if (items.any { it.kind == "banner" }) return
+        val width = activity.resources.configuration.screenWidthDp - 36f
+        save(items + WidgetItem(UUID.randomUUID().toString(), "banner", -1, 0f, 0f, width, height, page = 0))
     }
 
     fun addCustom(kind: String, page: Int, topY: Float) {
@@ -387,7 +393,8 @@ fun WidgetFrame(
     val displayY = if (dragging) y else settledY
     // animasi muncul (pegas) saat widget baru ditambahkan
     val appear = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(enterTick) {
+        appear.snapTo(0f)
         appear.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 260f))
     }
 
@@ -400,7 +407,7 @@ fun WidgetFrame(
                 alpha = a.coerceIn(0f, 1f)
             }
     ) {
-        WidgetContent(live.copy(w = w, h = h), ctl)
+        WidgetContent(item.copy(w = w, h = h), ctl)
         if (edit) {
             Box(
                 Modifier.matchParentSize().clip(shape)
@@ -498,7 +505,17 @@ fun WidgetFrame(
 @Composable
 private fun WidgetContent(item: WidgetItem, ctl: WidgetController) {
     when (item.kind) {
-        "sys" -> SysWidget(item, ctl)
+        "sys" -> {
+            // bungkus widget bawaan HP dengan kaca melengkung
+            val (radius, alpha) = LocalWidgetGlass.current
+            val sh = RoundedCornerShape(radius.dp)
+            Box(
+                Modifier.fillMaxSize().clip(sh)
+                    .background(Brush.verticalGradient(listOf(Color.White.copy(alpha + .08f), Color.White.copy(alpha * .5f))))
+                    .border(1.dp, Color.White.copy(.35f), sh).padding(6.dp),
+            ) { Box(Modifier.fillMaxSize().clip(RoundedCornerShape((radius - 6).coerceAtLeast(0).dp))) { SysWidget(item, ctl) } }
+        }
+        "banner" -> LocalBanner.current()
         "clock" -> ClockWidget(item)
         "analog" -> AnalogWidget(item)
         "date" -> DateWidget(item)
@@ -927,7 +944,7 @@ fun WidgetPicker(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text2("Tambah widget (v1.9)", Modifier.weight(1f), 20, FontWeight.SemiBold, themeText())
+                Text2("Tambah widget", Modifier.weight(1f), 20, FontWeight.SemiBold, themeText())
                 Pill("Tutup", onClose)
             }
             Row(
@@ -1046,3 +1063,6 @@ fun WidgetStyleDialog(item: WidgetItem, onChange: (WidgetItem) -> Unit, onClose:
         }
     }
 }
+
+val LocalBanner = androidx.compose.runtime.staticCompositionLocalOf<@Composable () -> Unit> { {} }
+val LocalWidgetGlass = androidx.compose.runtime.compositionLocalOf { 24 to .16f }

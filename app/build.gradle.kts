@@ -10,8 +10,8 @@ android {
         // Android 7.0 (API 24) is the minimum supported version.
         minSdk = 24
         targetSdk = 34
-        versionCode = 10
-        versionName = "1.9"
+        versionCode = 12
+        versionName = "2.1"
     }
     signingConfigs {
         create("hiono") {
