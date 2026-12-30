@@ -777,24 +777,32 @@ fun StandardHome(
             Modifier.fillMaxSize()
                 .windowInsetsPadding(WindowInsets.systemBars)
                 .padding(vertical = 8.dp)
-                .padding(top = 52.dp * editT.coerceIn(0f, 1f))
+                .padding(top = if (edit) 52.dp else 0.dp)
         ) {
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            // tata letak berpindah sekali saja; gerak halusnya lewat translasi (tanpa hitung ulang tiap frame)
+            BoxWithConstraints(
+                Modifier.weight(1f).fillMaxWidth().graphicsLayer {
+                    translationY = (editT - (if (edit) 1f else 0f)) * 52.dp.toPx()
+                },
+            ) {
                 val dotsH = 24.dp
                 val pageH = maxHeight - dotsH
                 val areaW = maxWidth - 36.dp
-                val fullH = pageH + 52.dp * editT.coerceIn(0f, 1f)
-                val cellH = pageH / cfg.rows
-                val cellHFull = fullH / cfg.rows
+                val fullH = pageH + (if (edit) 52.dp else 0.dp)
+                val gapV = cfg.rowGap
+                val natural = cfg.iconSize.dp + (if (cfg.showLabel) (cfg.labelSize * 1.4f + 6f).dp else 0.dp)
+                val rowsEff = if (gapV <= 0) cfg.rows else (fullH / (natural + gapV.dp)).toInt().coerceIn(1, 10)
+                val cellH = if (gapV <= 0) pageH / rowsEff else natural + gapV.dp
+                val cellHFull = if (gapV <= 0) fullH / rowsEff else natural + gapV.dp
                 val topWidget = ctl.items.filter { it.page == 0 && it.y < 20f && it.w > areaW.value * .7f }.maxOfOrNull { it.y + it.h }
                 val headerH = if (cfg.showClock) clockCardHeight(cfg) + 8.dp else topWidget?.let { (it + 8f).dp } ?: 0.dp
-                val minCell = cfg.iconSize.dp + if (cfg.showLabel) (cfg.labelSize * 1.6f + 16f).dp else 12.dp
-                val rows0 = ((fullH - headerH) / minCell).toInt().coerceIn(1, cfg.rows)
-                val cellH0 = if (headerH > 0.dp) (pageH - headerH) / rows0 else cellH
-                val cellH0Full = if (headerH > 0.dp) (fullH - headerH) / rows0 else cellHFull
+                val minCell = if (gapV > 0) natural + gapV.dp else cfg.iconSize.dp + if (cfg.showLabel) (cfg.labelSize * 1.6f + 16f).dp else 12.dp
+                val rows0 = ((fullH - headerH) / minCell).toInt().coerceIn(1, rowsEff)
+                val cellH0 = if (gapV > 0) cellH else if (headerH > 0.dp) (pageH - headerH) / rows0 else cellH
+                val cellH0Full = if (gapV > 0) cellHFull else if (headerH > 0.dp) (fullH - headerH) / rows0 else cellHFull
                 val wItems = ctl.items
-                val pages = remember(rest, wItems, cfg.cols, cfg.rows, rows0, areaW, cellHFull, cellH0Full, headerH, saved) {
-                    layoutPages(rest, cfg.cols, cfg.rows, rows0, areaW.value / cfg.cols, cellHFull.value, cellH0Full.value, headerH.value, wItems, saved)
+                val pages = remember(rest, wItems, cfg.cols, rowsEff, rows0, areaW, cellHFull, cellH0Full, headerH, saved) {
+                    layoutPages(rest, cfg.cols, rowsEff, rows0, areaW.value / cfg.cols, cellHFull.value, cellH0Full.value, headerH.value, wItems, saved)
                 }
                 // simpan posisi setiap ikon agar celah kosong tetap kosong
                 LaunchedEffect(pages) {
@@ -812,7 +820,7 @@ fun StandardHome(
                         val p = pager.currentPage
                         val g = grids[p] ?: return@drop
                         val col = ((at.x - g.left) / g.width).toInt().coerceIn(0, cfg.cols - 1)
-                        val row = ((at.y - g.top) / g.height).toInt().coerceIn(0, (if (p == 0) rows0 else cfg.rows) - 1)
+                        val row = ((at.y - g.top) / g.height).toInt().coerceIn(0, (if (p == 0) rows0 else rowsEff) - 1)
                         val cell = row * cfg.cols + col
                         val other = pages.getOrNull(p)?.getOrNull(cell)
                         if (other?.key == app.key) return@drop
@@ -1044,9 +1052,10 @@ fun DockBar(
         modifier.fillMaxWidth()
             .onGloballyPositioned { onRect?.invoke(it.boundsInRoot()) }
             .glass(RoundedCornerShape(34.dp), cfg.dockAlpha)
-            .padding(14.dp)
+            .padding(horizontal = 14.dp, vertical = cfg.dockPadV.dp)
             .heightIn(min = cfg.dockIcon.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         dock.forEach { a ->
             key(a.key) {

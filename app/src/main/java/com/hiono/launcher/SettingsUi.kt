@@ -252,6 +252,9 @@ fun SettingsScreen(
                     SliderRow("Ukuran ikon", cfg.iconSize.toFloat(), 44f..72f, { "${it.roundToInt()}" }) {
                         onCfg(cfg.copy(iconSize = it.roundToInt()))
                     }
+                    SliderRow("Jarak antar baris", cfg.rowGap.toFloat(), 0f..60f, { if (it.roundToInt() == 0) "Otomatis" else "${it.roundToInt()}" }) {
+                        onCfg(cfg.copy(rowGap = it.roundToInt()))
+                    }
                     ChipsRow(
                         "Bentuk ikon",
                         listOf("iOS" to "squircle", "Membulat" to "rounded", "Lingkaran" to "circle", "Kotak" to "square"),
@@ -287,6 +290,9 @@ fun SettingsScreen(
                     }
                     SliderRow("Ukuran ikon dock", cfg.dockIcon.toFloat(), 44f..62f, { "${it.roundToInt()}" }) {
                         onCfg(cfg.copy(dockIcon = it.roundToInt()))
+                    }
+                    SliderRow("Tinggi dock", cfg.dockPadV.toFloat(), 6f..36f, { "${(cfg.dockIcon + 2 * it).roundToInt()}" }) {
+                        onCfg(cfg.copy(dockPadV = it.roundToInt()))
                     }
                     SliderRow("Transparansi dock", cfg.dockAlpha * 100f, 5f..50f, { "${it.roundToInt()}%" }) {
                         onCfg(cfg.copy(dockAlpha = it / 100f))

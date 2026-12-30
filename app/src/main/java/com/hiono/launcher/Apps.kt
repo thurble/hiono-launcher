@@ -81,6 +81,8 @@ data class Cfg(
     val dockMax: Int = 4,
     val dockIcon: Int = 58,
     val dockAlpha: Float = 0.2f,
+    val dockPadV: Int = 14,
+    val rowGap: Int = 0,
     val clockStyle: String = "glass",
     val clockColor: Long = 0xFF0A84FFL,
     val clockAlpha: Float = 0.55f,
@@ -285,6 +287,8 @@ class Prefs(ctx: Context) {
             dockMax = sp.getInt("dockMax", d.dockMax),
             dockIcon = sp.getInt("dockIcon", d.dockIcon),
             dockAlpha = sp.getFloat("dockAlpha", d.dockAlpha),
+            dockPadV = sp.getInt("dockPadV", d.dockPadV),
+            rowGap = sp.getInt("rowGap", d.rowGap),
             clockStyle = sp.getString("clockStyle", d.clockStyle) ?: d.clockStyle,
             clockColor = sp.getLong("clockColor", d.clockColor),
             clockAlpha = sp.getFloat("clockAlpha", d.clockAlpha),
@@ -317,6 +321,7 @@ class Prefs(ctx: Context) {
             .putInt("iconSize", c.iconSize).putString("iconShape", c.iconShape).putBoolean("showLabel", c.showLabel)
             .putBoolean("showDock", c.showDock).putInt("dockMax", c.dockMax)
             .putInt("dockIcon", c.dockIcon).putFloat("dockAlpha", c.dockAlpha)
+            .putInt("dockPadV", c.dockPadV).putInt("rowGap", c.rowGap)
             .putString("clockStyle", c.clockStyle).putLong("clockColor", c.clockColor)
             .putFloat("clockAlpha", c.clockAlpha).putInt("clockRadius", c.clockRadius)
             .putInt("widgetRadius", c.widgetRadius).putFloat("widgetAlpha", c.widgetAlpha)
