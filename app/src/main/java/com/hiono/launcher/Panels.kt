@@ -243,6 +243,27 @@ private fun mode(sp: SharedPreferences): String =
 private fun lockoutMs(fails: Int): Long =
     if (fails < 5) 0L else minOf(30_000L shl (fails - 5).coerceAtMost(5), 900_000L)
 
+private fun copyWallpaperMediaAtomically(ctx: Context, uri: android.net.Uri, destination: File) {
+    val temp = File(destination.parentFile, "${destination.name}.tmp")
+    temp.delete()
+    try {
+        val input = ctx.contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("File media tidak bisa dibuka")
+        input.use { source ->
+            temp.outputStream().buffered().use { target -> source.copyTo(target) }
+        }
+        if (!temp.exists() || temp.length() <= 0L) throw IllegalStateException("File media kosong")
+        if (destination.exists() && !destination.delete()) throw IllegalStateException("Wallpaper lama tidak bisa diganti")
+        if (!temp.renameTo(destination)) {
+            temp.copyTo(destination, overwrite = true)
+            temp.delete()
+        }
+    } catch (e: Exception) {
+        temp.delete()
+        throw e
+    }
+}
+
 fun lockBgFile(ctx: Context) = File(ctx.filesDir, "lock_bg.jpg")
 fun lockBgGif(ctx: Context) = File(ctx.filesDir, "lock_bg.gif")
 fun lockBgVideo(ctx: Context) = File(ctx.filesDir, "lock_bg.mp4")
@@ -514,14 +535,32 @@ private fun LockCover() {
     val editScope = rememberCoroutineScope()
     val wallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) editScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val type = ctx.contentResolver.getType(uri).orEmpty()
-            lockBgFile(ctx).delete(); lockBgGif(ctx).delete(); lockBgVideo(ctx).delete()
-            when {
-                type.startsWith("video/") -> copyUriTo(ctx, uri, lockBgVideo(ctx))
-                type == "image/gif" -> copyUriTo(ctx, uri, lockBgGif(ctx))
-                else -> savePhotoJpeg(ctx, uri, lockBgFile(ctx), 1600)
+            runCatching {
+                val type = ctx.contentResolver.getType(uri).orEmpty().lowercase(Locale.ROOT)
+                val name = runCatching {
+                    ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0).orEmpty() else "" }.orEmpty()
+                }.getOrDefault("").lowercase(Locale.ROOT)
+                val video = type.startsWith("video/") || name.endsWith(".mp4") || name.endsWith(".webm") ||
+                    name.endsWith(".mkv") || name.endsWith(".3gp") || name.endsWith(".mov")
+                val gif = type == "image/gif" || name.endsWith(".gif")
+                val target = when {
+                    video -> lockBgVideo(ctx)
+                    gif -> lockBgGif(ctx)
+                    else -> lockBgFile(ctx)
+                }
+                if (video || gif) copyWallpaperMediaAtomically(ctx, uri, target)
+                else savePhotoJpeg(ctx, uri, target, 1600)
+                // Hapus format lama hanya setelah file baru berhasil disalin dan siap dipakai.
+                listOf(lockBgFile(ctx), lockBgGif(ctx), lockBgVideo(ctx)).filter { it != target }.forEach { it.delete() }
+            }.onSuccess {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { bgVersion++ }
+            }.onFailure { error ->
+                android.util.Log.e("HionoWallpaper", "Gagal memasang wallpaper", error)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    android.widget.Toast.makeText(ctx, "Wallpaper gagal dipasang. Coba file lain.", android.widget.Toast.LENGTH_LONG).show()
+                }
             }
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { bgVersion++ }
         }
     }
     val characterPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
