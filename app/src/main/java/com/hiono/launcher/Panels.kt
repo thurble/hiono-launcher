@@ -602,6 +602,9 @@ private fun LockCover() {
     var clockX by remember { mutableFloatStateOf(sp.getFloat("clockX", 0f)) }
     var clockY by remember { mutableFloatStateOf(sp.getFloat("clockY", 0f)) }
     var clockScale by remember { mutableFloatStateOf(sp.getFloat("clockScale", 1f)) }
+    var bgX by remember { mutableFloatStateOf(sp.getFloat("bgX", 0f)) }
+    var bgY by remember { mutableFloatStateOf(sp.getFloat("bgY", 0f)) }
+    var bgScale by remember { mutableFloatStateOf(sp.getFloat("bgScale", 1f)) }
     var motion by remember { mutableStateOf(sp.getString("lockMotion", "water") ?: "water") }
     val density = LocalDensity.current.density
     val editScope = rememberCoroutineScope()
@@ -757,9 +760,26 @@ private fun LockCover() {
                 onLongClick = { editing = true },
             ),
     ) {
-        if (bgVideo != null) LockVideo(bgVideo, Modifier.fillMaxSize())
-        else if (bgGif != null) LockGif(bgGif, Modifier.fillMaxSize())
-        else if (bg != null) Image(bg, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Box(
+            Modifier.fillMaxSize()
+                .graphicsLayer {
+                    scaleX = bgScale
+                    scaleY = bgScale
+                    translationX = bgX * density
+                    translationY = bgY * density
+                }
+                .pointerInput(editing) {
+                    if (editing) detectTransformGestures { _, pan, zoom, _ ->
+                        bgX = (bgX + pan.x / density).coerceIn(-700f, 700f)
+                        bgY = (bgY + pan.y / density).coerceIn(-1100f, 1100f)
+                        bgScale = (bgScale * zoom).coerceIn(1f, 4f)
+                    }
+                },
+        ) {
+            if (bgVideo != null) LockVideo(bgVideo, Modifier.fillMaxSize())
+            else if (bgGif != null) LockGif(bgGif, Modifier.fillMaxSize())
+            else if (bg != null) Image(bg, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
         Box(Modifier.fillMaxSize().background(tintBase))
         LockAtmosphere(motion, if (kind == "none") prog.value else 0f)
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { LockChargingPanel() }
@@ -901,7 +921,9 @@ private fun LockCover() {
                         }
                         GlassKey({
                             clockX = 0f; clockY = 0f; clockScale = 1f
-                            sp.edit().remove("clockX").remove("clockY").remove("clockScale").apply()
+                            bgX = 0f; bgY = 0f; bgScale = 1f
+                            sp.edit().remove("clockX").remove("clockY").remove("clockScale")
+                                .remove("bgX").remove("bgY").remove("bgScale").apply()
                         }, 44.dp) {
                             Icon(HionoIcons.of("resize"), "Reset posisi", tint = Color.White, modifier = Modifier.size(20.dp))
                         }
@@ -909,6 +931,7 @@ private fun LockCover() {
                         GlassKey({
                             sp.edit().putFloat("clockX", clockX).putFloat("clockY", clockY)
                                 .putFloat("clockScale", clockScale)
+                                .putFloat("bgX", bgX).putFloat("bgY", bgY).putFloat("bgScale", bgScale)
                                 .putFloat("fgX", fgX).putInt("fgY", fgY.roundToInt())
                                 .putInt("fgScale", (fgScale * 100).roundToInt())
                                 .putString("lockMotion", motion).apply()
