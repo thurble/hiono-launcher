@@ -460,7 +460,7 @@ private fun LockTutorialCard() {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("09:41", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(7.dp))
-                    Icon(HionoIcons.of("arrow-up"), "Geser ke atas", tint = Color.White, modifier = Modifier.size(22.dp))
+                    Text("↑", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.weight(1f)) {
