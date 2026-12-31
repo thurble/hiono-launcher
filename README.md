@@ -1,34 +1,70 @@
-# Hiono Launcher
+# Hiono Launcher v3.2
 
-Launcher Android bergaya iOS (liquid glass, squircle, folder, widget di layar utama) dibuat dengan Jetpack Compose.
+Launcher Android bergaya iOS dengan antarmuka **Liquid Glass**, ikon squircle, folder, widget, dan layar kunci yang dibuat menggunakan **Kotlin + Jetpack Compose**.
 
-## Build lewat GitHub Actions
+## Fitur
 
-1. Buat repository baru di GitHub, lalu unggah **isi** folder ini (bukan zip-nya) ke branch `main`.
-2. Buka tab **Actions** → workflow **Build APK** berjalan otomatis (atau jalankan manual lewat *Run workflow*).
-3. Setelah hijau, unduh **Hiono-release-apk** dari bagian *Artifacts* di halaman run tersebut.
-4. Pasang APK, lalu jadikan Hiono sebagai launcher default.
+- Layar utama dengan dock, folder, drawer aplikasi, dan efek Liquid Glass.
+- Widget Android bawaan serta widget kustom Hiono.
+- Layar kunci dengan jam, wallpaper, dan karakter latar depan.
+- Editor layar kunci: tahan area kosong untuk masuk mode edit, geser posisi jam, ubah skala, dan pilih wallpaper.
+- Efek animasi atmosfer saat gerakan membuka kunci.
+- Panel pengisian daya bergaya Liquid Glass yang menampilkan persentase baterai dan status pengisian dengan animasi cahaya serta partikel.
+- Perlindungan panel Recent Apps dan Quick Settings saat layar kunci aktif (bergantung pada batasan Android dan izin yang tersedia).
 
-APK release sudah ditandatangani dengan `app/hiono.p12`, jadi bisa langsung dipasang dan diperbarui di atasnya.
+## Versi
+
+| Item | Nilai |
+|---|---|
+| Nama aplikasi | Hiono Launcher |
+| Versi | **3.2** |
+| Version code | 23 |
+| Minimum Android | Android 7.0 (API 24) |
+
+## Build APK melalui GitHub Actions
+
+1. Buka tab **Actions** pada repository.
+2. Pilih workflow **Hiono Launcher v3.2**.
+3. Jalankan workflow dengan **Run workflow** jika belum berjalan otomatis.
+4. Jika build berhasil, buka halaman run yang berstatus hijau.
+5. Unduh artifact **Hiono-v3.2-release-apk** untuk APK release.
+6. Artifact **Hiono-v3.2-source-project** berisi arsip source project.
+
+> Catatan: Artifact hanya tersedia jika tahap build dan upload berhasil. Jika workflow gagal, periksa log pada langkah **Build release APK**.
 
 ## Widget
 
-Geser ke halaman widget (kiri dari layar utama) → **＋ Tambah**. Halaman widget bisa digulir ke bawah.
+Geser ke halaman widget (kiri dari layar utama), lalu pilih **＋ Tambah**. Halaman widget dapat digulir.
 
-**Widget bawaan HP dan aplikasi** (jam, cuaca, kalender, musik, dll.): dipilih dari daftar, bisa dicari, ukuran sel ditampilkan.
-Android akan meminta izin sekali saat pertama kali memasang widget dari sebuah aplikasi. Widget yang punya layar
-konfigurasi akan membukanya otomatis, dan tombol ⚙ di mode Edit membukanya lagi (Android 9+).
+**Widget bawaan Android:** jam, cuaca, kalender, musik, dan widget lain yang disediakan aplikasi terpasang. Android dapat meminta izin saat widget pertama kali ditambahkan. Widget yang memiliki layar konfigurasi akan membukanya otomatis.
 
-**Widget Hiono (custom):** Jam digital, Jam analog, Tanggal, Baterai, Penyimpanan & RAM, Daftar tugas, Foto, Catatan.
+**Widget Hiono:** jam digital, jam analog, tanggal, baterai, penyimpanan dan RAM, daftar tugas, foto, serta catatan.
 
-Tahan layar widget atau ketuk **Edit** untuk memindah (seret), mengubah ukuran (↘), mengganti gaya (✎: warna teks dan kepekatan latar),
-mengganti foto (🖼), atau menghapus (✕).
+Tahan area widget atau ketuk **Edit** untuk memindahkan, mengubah ukuran, mengganti gaya, mengganti foto, atau menghapus widget.
 
-## Struktur
+## Layar kunci
+
+- Tahan area kosong pada layar kunci untuk membuka editor.
+- Seret jam untuk mengubah posisinya dan gunakan kontrol skala untuk menyesuaikan ukurannya.
+- Pilih wallpaper dan atur tampilan karakter latar depan.
+- Saat perangkat diisi daya, panel baterai Liquid Glass ditampilkan dengan status dan persentase baterai.
+
+**Catatan kompatibilitas:** Android membatasi aplikasi biasa dalam menampilkan Activity di atas aplikasi lain dan mengendalikan panel sistem. Perilaku layar kunci dapat berbeda menurut versi Android, izin, dan kebijakan perangkat. Fitur ini bukan pengganti mekanisme keamanan layar kunci bawaan Android.
+
+## Struktur proyek
 
 | Berkas | Isi |
-|--------|-----|
-| `Ui.kt` | Layar utama, drawer, dock, popup, efek kaca |
-| `Widgets.kt` | Pengelola widget sistem (AppWidgetHost), widget Hiono, pemilih widget |
-| `Apps.kt` | Daftar aplikasi, cache ikon, pengaturan tersimpan |
+|---|---|
+| `Ui.kt` | Layar utama, drawer, dock, popup, dan efek kaca |
+| `Widgets.kt` | Pengelola widget sistem (AppWidgetHost), widget Hiono, dan pemilih widget |
+| `Apps.kt` | Daftar aplikasi, cache ikon, dan pengaturan tersimpan |
 | `SettingsUi.kt` | Layar pengaturan |
+| `Panels.kt` | Pemantau layar dan tampilan layar kunci |
+| `LockCharging.kt` | Panel pengisian daya Liquid Glass |
+
+## Teknologi
+
+- Kotlin
+- Jetpack Compose
+- Gradle
+- Android SDK
