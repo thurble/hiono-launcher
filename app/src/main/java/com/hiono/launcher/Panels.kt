@@ -1,5 +1,6 @@
 package com.hiono.launcher
 
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.drawWithContent
@@ -17,13 +18,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import android.content.*
@@ -42,7 +39,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -353,7 +349,7 @@ private fun NotifCard(n: LockNotif, showBody: Boolean, fmt: SimpleDateFormat, on
         Modifier.fillMaxWidth()
             .onSizeChanged { w = it.width.toFloat() }
             .pointerInput(n.key) {
-                detectHorizontalDragGestures(
+                androidx.compose.foundation.gestures.detectHorizontalDragGestures(
                     onDragEnd = {
                         scope.launch {
                             if (kotlin.math.abs(off.value) > w * .3f) {
@@ -603,12 +599,12 @@ private fun LockCover() {
                     }
                 }
             }
-            .pointerInput(Unit) { detectTapGestures(onLongPress = { startEdit() }) }
             .graphicsLayer {
                 alpha = if (!fx) fade.value * (if (kind == "none") 1f - prog.value else 1f)
                 else 1f - ((rv() - .5f) / .5f).coerceIn(0f, 1f)
             }
-            .clickable(remember { MutableInteractionSource() }, null) {},
+            // tahan lama = mode edit. Sebelumnya .clickable di belakang menelan sentuhan awal sehingga tahan lama tidak pernah terdeteksi
+            .pointerInput(Unit) { androidx.compose.foundation.gestures.detectTapGestures(onTap = {}, onLongPress = { startEdit() }) },
     ) {
         Box(
             Modifier.fillMaxSize().graphicsLayer {
@@ -713,7 +709,7 @@ private fun LockCover() {
             // satu jari memindah, dua jari mencubit untuk besar/kecil
             Box(
                 Modifier.fillMaxSize().pointerInput(target) {
-                    detectTransformGestures { _, pan, zoom, _ ->
+                    androidx.compose.foundation.gestures.detectTransformGestures { _, pan, zoom, _ ->
                         val d = density
                         when (target) {
                             "jam" -> { clockDx += pan.x / d; clockDy += pan.y / d; clockZoom = (clockZoom * zoom).coerceIn(.4f, 3f) }
@@ -932,7 +928,7 @@ private fun ChargingCard(level: Int, full: Boolean) {
             edge.lineTo(x, 0f)
             var y = 0f
             while (y <= h) {
-                edge.lineTo(x + 5.dp.toPx() * kotlin.math.sin((y / h * 6.2831855f * 1.5f + phase).toDouble()).toFloat(), y)
+                edge.lineTo(x + 5.dp.toPx() * kotlin.math.sin(y / h * 6.2831855f * 1.5f + phase), y)
                 y += 4f
             }
             edge.lineTo(0f, h)
@@ -1364,7 +1360,7 @@ fun LockSettings() {
             ctx.open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
         Text(
-            "Alternatif blokir untuk Android 9 ke atas: saat layar kunci tampil, area bilah status ditutup lapisan sentuh, panel notifikasi/kontrol cepat dan Recent Apps langsung ditutup. Tidak membaca isi layar. Bila tombolnya abu-abu (Android 13+): Info aplikasi Hiono, menu titik tiga, Izinkan pengaturan terbatas.",
+            "Alternatif blokir untuk Android 9 ke atas: saat layar kunci tampil, area bilah status ditutup lapisan sentuh, panel notifikasi/kontrol cepat dan Recent Apps langsung ditutup. Hanya melihat nama aplikasi yang sedang di depan, tidak membaca isi layar. Pada navigasi gestur Recent Apps bisa sempat tampil sesaat sebelum ditutup; penutup penuh hanya lewat Kunci sistem di bawah. Bila tombolnya abu-abu (Android 13+): Info aplikasi Hiono, menu titik tiga, Izinkan pengaturan terbatas.",
             color = gray, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
         )
         SwitchRow("Kunci sistem (sematkan layar)", pinSys) { pinSys = it; sp.edit().putBoolean("pinSys", it).apply() }

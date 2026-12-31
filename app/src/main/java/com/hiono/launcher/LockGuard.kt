@@ -122,41 +122,65 @@ class LockA11yService : android.accessibilityservice.AccessibilityService() {
                 wm.addView(v, lp(top, android.view.Gravity.TOP))
                 topGuard = v
                 val nav = dim("navigation_bar_height")
-                if (nav > 0 && threeButtonNav(this)) {
+                // navigasi 3 tombol: tutup bilah tombol. Navigasi gestur: tutup strip tipis di tepi bawah tempat gestur
+                // Recent Apps dimulai (berguna di HP yang mengurus gestur lewat jendela sendiri, misalnya Xiaomi)
+                val h = if (threeButtonNav(this)) nav else (26 * dp).toInt()
+                if (h > 0) {
                     val b = android.view.View(this).apply { setOnTouchListener { _, _ -> true } }
-                    wm.addView(b, lp(nav, android.view.Gravity.BOTTOM))
+                    wm.addView(b, lp(h, android.view.Gravity.BOTTOM))
                     bottomGuard = b
                 }
             }
         }
     }
 
-    private fun home() { if (!bioBusy) performGlobalAction(GLOBAL_ACTION_HOME) }
+    private var lastHome = 0L
+    private var lastShade = 0L
+
+    private fun home() {
+        val n = android.os.SystemClock.uptimeMillis()
+        if (bioBusy || n - lastHome < 350) return
+        lastHome = n
+        performGlobalAction(GLOBAL_ACTION_HOME)
+    }
 
     private fun closeShade() {
         if (Build.VERSION.SDK_INT >= 31) performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
         else if (!bioBusy) performGlobalAction(GLOBAL_ACTION_BACK)
     }
 
+    /** Bila jendela aplikasi aktif bukan Hiono (misalnya Recent Apps milik launcher bawaan), kembali ke Hiono. */
+    private fun checkWindows() {
+        if (lockAllowOther || bioBusy) return
+        val act = runCatching { windows.firstOrNull { it.isActive && it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION } }.getOrNull() ?: return
+        val root = act.root ?: return
+        val pkg = root.packageName?.toString()
+        @Suppress("DEPRECATION")
+        runCatching { root.recycle() }
+        if (pkg != null && pkg != packageName && !pkg.contains("systemui")) home()
+    }
+
     override fun onAccessibilityEvent(e: android.view.accessibility.AccessibilityEvent?) {
         if (e == null || !lockShown) return
+        if (e.eventType == android.view.accessibility.AccessibilityEvent.TYPE_WINDOWS_CHANGED) { checkWindows(); return }
         val pkg = e.packageName?.toString() ?: return
         if (pkg == packageName) return
         val cls = e.className?.toString()?.lowercase().orEmpty()
-        val now = android.os.SystemClock.uptimeMillis()
-        if (now - last < 120) return
-        last = now
         if (pkg.contains("systemui")) {
             // Recent Apps yang dihosting SystemUI: kembali ke Hiono
             if (cls.contains("recents") || cls.contains("overview")) { home(); return }
             // Panel notifikasi / kontrol cepat: tutup, lalu ulangi karena animasi membuka butuh waktu
+            val n = android.os.SystemClock.uptimeMillis()
+            if (n - lastShade < 120) return
+            lastShade = n
             closeShade()
             handler.postDelayed({ if (lockShown) closeShade() }, 150)
             handler.postDelayed({ if (lockShown) closeShade() }, 400)
             return
         }
-        // Recent Apps yang dihosting launcher bawaan HP
+        // Recent Apps yang dihosting launcher bawaan HP, atau app lain yang naik ke depan
         if (!lockAllowOther && (pkg in homePkgs || cls.contains("recents"))) home()
+        else checkWindows()
     }
 
     override fun onInterrupt() {}
