@@ -1,34 +1,165 @@
 # Hiono Launcher
 
-Launcher Android bergaya iOS (liquid glass, squircle, folder, widget di layar utama) dibuat dengan Jetpack Compose.
+<p align="center">
+  <strong>Pengalaman launcher Android bergaya iOS dengan sentuhan Liquid Glass.</strong>
+  <br />
+  Antarmuka modern, widget fleksibel, dan layar kunci yang dapat dikustomisasi.
+</p>
 
-## Build lewat GitHub Actions
+<p align="center">
+  <img alt="Android" src="https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white" />
+  <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white" />
+  <img alt="Version" src="https://img.shields.io/badge/Version-3.2-64748b" />
+  <img alt="Version code" src="https://img.shields.io/badge/Version%20Code-23-0f766e" />
+</p>
 
-1. Buat repository baru di GitHub, lalu unggah **isi** folder ini (bukan zip-nya) ke branch `main`.
-2. Buka tab **Actions** → workflow **Build APK** berjalan otomatis (atau jalankan manual lewat *Run workflow*).
-3. Setelah hijau, unduh **Hiono-release-apk** dari bagian *Artifacts* di halaman run tersebut.
-4. Pasang APK, lalu jadikan Hiono sebagai launcher default.
+<p align="center">
+  <a href="https://github.com/thurble/hiono-launcher/actions">GitHub Actions</a>
+  ·
+  <a href="https://github.com/thurble/hiono-launcher/issues">Laporkan masalah</a>
+  ·
+  <a href="https://github.com/thurble/hiono-launcher/pulls">Kontribusi</a>
+</p>
 
-APK release sudah ditandatangani dengan `app/hiono.p12`, jadi bisa langsung dipasang dan diperbarui di atasnya.
+---
 
-## Widget
+## Tentang Hiono
 
-Geser ke halaman widget (kiri dari layar utama) → **＋ Tambah**. Halaman widget bisa digulir ke bawah.
+**Hiono Launcher** adalah proyek launcher Android yang dibuat dengan Kotlin dan Jetpack Compose. Desainnya menggabungkan tampilan minimalis, ikon squircle, panel transparan, serta efek **Liquid Glass**.
 
-**Widget bawaan HP dan aplikasi** (jam, cuaca, kalender, musik, dll.): dipilih dari daftar, bisa dicari, ukuran sel ditampilkan.
-Android akan meminta izin sekali saat pertama kali memasang widget dari sebuah aplikasi. Widget yang punya layar
-konfigurasi akan membukanya otomatis, dan tombol ⚙ di mode Edit membukanya lagi (Android 9+).
+## Fitur utama
 
-**Widget Hiono (custom):** Jam digital, Jam analog, Tanggal, Baterai, Penyimpanan & RAM, Daftar tugas, Foto, Catatan.
+| Area | Fitur |
+| --- | --- |
+| **Home screen** | Dock, folder aplikasi, app drawer, popup, dan panel bergaya kaca |
+| **Widget** | Widget Android bawaan dan widget kustom Hiono |
+| **Personalisasi** | Pengaturan tampilan, ikon, wallpaper, dan tata letak |
+| **Lock screen** | Jam yang dapat dipindahkan dan diubah skalanya, wallpaper, serta karakter foreground |
+| **Charging UI** | Panel baterai Liquid Glass dengan persentase, status pengisian, cahaya, dan partikel animasi |
+| **Motion** | Animasi atmosfer yang merespons gestur membuka layar kunci |
 
-Tahan layar widget atau ketuk **Edit** untuk memindah (seret), mengubah ukuran (↘), mengganti gaya (✎: warna teks dan kepekatan latar),
-mengganti foto (🖼), atau menghapus (✕).
+### Widget yang tersedia
 
-## Struktur
+- **Widget sistem Android:** widget dari aplikasi yang terpasang, termasuk widget yang menyediakan konfigurasi sendiri.
+- **Widget Hiono:** jam digital dan analog, tanggal, baterai, penyimpanan/RAM, daftar tugas, foto, dan catatan.
 
-| Berkas | Isi |
-|--------|-----|
-| `Ui.kt` | Layar utama, drawer, dock, popup, efek kaca |
-| `Widgets.kt` | Pengelola widget sistem (AppWidgetHost), widget Hiono, pemilih widget |
-| `Apps.kt` | Daftar aplikasi, cache ikon, pengaturan tersimpan |
-| `SettingsUi.kt` | Layar pengaturan |
+Tampilan dan dukungan widget sistem dapat berbeda menurut aplikasi penyedia dan versi Android.
+
+## Informasi versi
+
+| Properti | Nilai |
+| --- | --- |
+| Aplikasi | Hiono Launcher |
+| Versi | **3.2** |
+| Version code | **23** |
+| Minimum Android | **Android 7.0 (API 24)** |
+| Bahasa utama | Kotlin |
+| UI toolkit | Jetpack Compose |
+| Build | Gradle |
+
+## Memulai
+
+### Persyaratan
+
+- Android Studio versi yang mendukung proyek Android Gradle Plugin yang digunakan.
+- JDK 17.
+- Android SDK dengan platform/build tools yang sesuai.
+- Perangkat atau emulator Android 7.0 (API 24) atau lebih baru untuk pengujian.
+
+### Build dari source
+
+1. Clone repository:
+
+   ```bash
+   git clone https://github.com/thurble/hiono-launcher.git
+   cd hiono-launcher
+   ```
+
+2. Buka proyek di Android Studio dan tunggu Gradle melakukan sinkronisasi.
+3. Jalankan build release:
+
+   ```bash
+   gradle assembleRelease
+   ```
+
+4. APK release, jika build berhasil, berada di:
+
+   ```
+   app/build/outputs/apk/release/
+   ```
+
+> **Catatan signing:** konfigurasi signing release bergantung pada konfigurasi proyek dan kunci yang tersedia. Jangan memasukkan password, private key, atau file signing pribadi ke commit publik.
+
+## Build otomatis melalui GitHub Actions
+
+Workflow **Hiono Launcher v3.2** tersedia di tab Actions.
+
+1. Buka [GitHub Actions](https://github.com/thurble/hiono-launcher/actions).
+2. Pilih workflow **Hiono Launcher v3.2**.
+3. Jalankan **Run workflow** jika diperlukan.
+4. Buka workflow run setelah selesai.
+5. Jika berhasil, unduh artifact yang sesuai:
+
+| Artifact | Isi |
+| --- | --- |
+| `Hiono-v3.2-release-apk` | APK release |
+| `Hiono-v3.2-source-project` | Arsip source project |
+
+Artifact hanya tersedia jika proses build dan upload selesai dengan sukses. Jika workflow gagal, buka log job untuk melihat tahap yang bermasalah.
+
+## Personalisasi layar kunci
+
+- Tahan area kosong untuk membuka editor layar kunci.
+- Geser jam untuk mengatur posisinya.
+- Atur skala jam sesuai kebutuhan.
+- Pilih wallpaper dan gambar karakter PNG transparan.
+- Saat perangkat diisi daya, panel charging menampilkan status dan persentase baterai.
+
+**Batasan Android:** aplikasi launcher biasa tidak memiliki kendali penuh atas layar kunci sistem, Recent Apps, atau Quick Settings. Pemblokiran dan perilaku panel sistem bergantung pada versi Android, izin, produsen perangkat, serta mode pengelolaan perangkat. Hiono bukan pengganti mekanisme keamanan layar kunci bawaan Android.
+
+## Struktur source
+
+```
+app/src/main/
+├── AndroidManifest.xml
+├── java/com/hiono/launcher/
+│   ├── Apps.kt
+│   ├── LauncherApplication.kt
+│   ├── LockCharging.kt
+│   ├── LockGuard.kt
+│   ├── MainActivity.kt
+│   ├── Notifs.kt
+│   ├── Panels.kt
+│   ├── SettingsUi.kt
+│   ├── Symbols.kt
+│   ├── Ui.kt
+│   └── Widgets.kt
+└── res/
+```
+
+| File | Tanggung jawab |
+| --- | --- |
+| `MainActivity.kt` | Activity utama aplikasi |
+| `Ui.kt` | Antarmuka home screen, dock, drawer, dan panel |
+| `Widgets.kt` | Widget sistem dan widget kustom |
+| `Apps.kt` | Daftar aplikasi dan data terkait |
+| `SettingsUi.kt` | Antarmuka pengaturan |
+| `Panels.kt` | Layar kunci, editor, dan pemantauan layar |
+| `LockCharging.kt` | Panel animasi pengisian daya |
+| `LockGuard.kt` | Komponen pendukung proteksi layar kunci |
+
+## Teknologi
+
+- [Kotlin](https://kotlinlang.org/)
+- [Jetpack Compose](https://developer.android.com/compose)
+- [Android SDK](https://developer.android.com/)
+- [Gradle](https://gradle.org/)
+- [GitHub Actions](https://github.com/features/actions)
+
+## Kontribusi dan pelaporan bug
+
+Bug report dan usulan fitur dapat dikirim melalui [GitHub Issues](https://github.com/thurble/hiono-launcher/issues). Sertakan versi aplikasi, versi Android, model perangkat, langkah reproduksi, dan log yang relevan jika tersedia.
+
+## Lisensi
+
+Periksa file lisensi repository sebelum menggunakan, memodifikasi, atau mendistribusikan ulang proyek ini.
