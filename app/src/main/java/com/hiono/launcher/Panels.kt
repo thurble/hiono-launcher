@@ -959,12 +959,9 @@ fun LockSettings() {
     var kind by remember { mutableStateOf(mode(sp)) }
     var len by remember { mutableStateOf(sp.getInt("pinLen", 4)) }
     var editor by remember { mutableStateOf<String?>(null) }
-    var guide by remember { mutableStateOf(false) }
     var style by remember { mutableStateOf(sp.getString("style", "kaca") ?: "kaca") }
     var clockStyle by remember { mutableStateOf(sp.getString("clockStyle", "ios") ?: "ios") }
     var clockColor by remember { mutableStateOf(sp.getString("clockColor", "putih") ?: "putih") }
-    var clockPos by remember { mutableStateOf(sp.getString("clockPos", "atas") ?: "atas") }
-    var clockSize by remember { mutableStateOf(sp.getInt("clockSize", 92)) }
     var h24 by remember { mutableStateOf(sp.getBoolean("h24", true)) }
     var showDate by remember { mutableStateOf(sp.getBoolean("showDate", true)) }
     var shortcuts by remember { mutableStateOf(sp.getBoolean("shortcuts", true)) }
@@ -977,21 +974,8 @@ fun LockSettings() {
     var bioNote by remember { mutableStateOf("") }
     var pinSys by remember { mutableStateOf(sp.getBoolean("pinSys", false)) }
     var bgVer by remember { mutableStateOf(0) }
-    val hasBg = remember(bgVer) { anyLockBg(ctx) }
     val hasFg = remember(bgVer) { lockFgFile(ctx).exists() }
     var ownerOn by remember { mutableStateOf(OwnerLock.isOwner(ctx)) }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val type = ctx.contentResolver.getType(uri).orEmpty()
-            lockBgFile(ctx).delete(); lockBgGif(ctx).delete(); lockBgVideo(ctx).delete()
-            when {
-                type.startsWith("video/") -> copyUriTo(ctx, uri, lockBgVideo(ctx))
-                type == "image/gif" -> copyUriTo(ctx, uri, lockBgGif(ctx))
-                else -> savePhotoJpeg(ctx, uri, lockBgFile(ctx), 1600)
-            }
-            bgVer++
-        }
-    }
     val pickFg = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             savePhotoPng(ctx, uri, lockFgFile(ctx), 1600)
@@ -1005,12 +989,7 @@ fun LockSettings() {
         ChipsRow("Latar", listOf("Kaca" to "kaca", "Gelap" to "gelap", "Terang" to "terang"), style) {
             style = it; sp.edit().putString("style", it).apply()
         }
-        ActionRow("Latar belakang jam", if (hasBg) "Terpasang (gambar, GIF, atau video)" else "Memakai wallpaper HP. Bisa gambar, GIF, atau video") {
-            pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-        }
-        if (hasBg) ActionRow("Hapus latar belakang", "Kembali ke wallpaper HP") {
-            lockBgFile(ctx).delete(); lockBgGif(ctx).delete(); lockBgVideo(ctx).delete(); bgVer++
-        }
+        Text("Tekan lama area kosong pada layar kunci untuk mengganti wallpaper, menggeser jam, dan mengubah ukurannya dengan dua jari.", color = gray, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         ActionRow("Karakter di depan jam", if (hasFg) "Terpasang" else "Pilih PNG transparan; karakter akan menutupi jam") {
             pickFg.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
@@ -1024,12 +1003,6 @@ fun LockSettings() {
         }
         ChipsRow("Warna jam", listOf("Putih" to "putih", "Kuning" to "kuning", "Biru" to "biru", "Pink" to "pink", "Hijau" to "hijau"), clockColor) {
             clockColor = it; sp.edit().putString("clockColor", it).apply()
-        }
-        ChipsRow("Posisi jam", listOf("Atas" to "atas", "Tengah" to "tengah"), clockPos) {
-            clockPos = it; sp.edit().putString("clockPos", it).apply()
-        }
-        SliderRow("Ukuran jam", clockSize.toFloat(), 56f..120f, { "${it.toInt()}" }) {
-            clockSize = it.toInt(); sp.edit().putInt("clockSize", clockSize).apply()
         }
         SwitchRow("Jam 24 jam", h24) { h24 = it; sp.edit().putBoolean("h24", it).apply() }
         SwitchRow("Tampilkan tanggal", showDate) { showDate = it; sp.edit().putBoolean("showDate", it).apply() }
@@ -1106,31 +1079,8 @@ fun LockSettings() {
         ActionRow("Izinkan tampil di atas aplikasi lain", if (Settings.canDrawOverlays(ctx)) "Sudah diizinkan" else "Belum diizinkan") {
             ctx.open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:${ctx.packageName}")))
         }
-        ActionRow("Buka Opsi pengembang", "Aktifkan: Jangan gunakan layar kunci") {
-            ctx.open(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
-        }
         ActionRow("Coba layar kunci", "Tampilkan sekarang") { lockShown = true }
-        ActionRow("Tutorial", if (guide) "Ketuk untuk menutup" else "Cara memakai layar kunci") { guide = !guide }
-        if (guide) Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("1. Jadikan Hiono sebagai launcher default, lalu ketuk Izinkan tampil di atas aplikasi lain.", color = gray, fontSize = 13.sp)
-            Text("2. Buka Pengaturan HP, Pengaturan Tambahan, lalu ketuk Opsi pengembang.", color = gray, fontSize = 13.sp)
-            Image(
-                androidx.compose.ui.res.painterResource(R.drawable.tutor_1), "Langkah 1",
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)), contentScale = ContentScale.FillWidth,
-            )
-            Text("3. Aktifkan sakelar Jangan gunakan layar kunci.", color = gray, fontSize = 13.sp)
-            Image(
-                androidx.compose.ui.res.painterResource(R.drawable.tutor_2), "Langkah 2",
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)), contentScale = ContentScale.FillWidth,
-            )
-            Text("4. Kembali ke Hiono, pilih jenis kunci (sandi atau pola), lalu matikan dan nyalakan layar untuk mencoba.", color = gray, fontSize = 13.sp)
-            Text("5. Untuk notifikasi, ketuk Izin akses notifikasi lalu aktifkan Hiono Launcher.", color = gray, fontSize = 13.sp)
-            Text(
-                "Catatan: ini bukan pengaman sistem. Sandi bisa dilewati lewat restart atau bilah notifikasi bila Kunci sistem mati. " +
-                    "Jika lupa sandi, restart HP. Nama menu bisa berbeda di tiap HP.",
-                color = gray, fontSize = 12.sp,
-            )
-        }
+        Text("Tahan area kosong pada layar kunci untuk membuka editor langsung. Geser jam dengan satu jari, cubit dengan dua jari untuk mengatur ukuran, lalu pilih wallpaper dan animasi.", color = gray, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
     }
     editor?.let { act ->
         CredentialEditor(sp, act, len) { editor = null; kind = mode(sp) }
