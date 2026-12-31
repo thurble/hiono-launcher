@@ -323,23 +323,94 @@ private fun LockAtmosphere(style: String, swipeProgress: Float) {
     val transition = rememberInfiniteTransition(label = "lockAtmosphere")
     val phase by transition.animateFloat(
         initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(4200), repeatMode = RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(5200, easing = LinearEasing), repeatMode = RepeatMode.Restart),
         label = "phase",
+    )
+    val secondary by transition.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(3600, easing = LinearEasing), repeatMode = RepeatMode.Restart),
+        label = "secondary",
     )
     val transitionAlpha = (swipeProgress * 2.4f).coerceIn(0f, 1f) * (1f - swipeProgress * .55f)
     Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = transitionAlpha }) {
         when (style) {
             "water" -> {
-                val center = Offset(size.width * .5f, size.height * .62f)
-                for (i in 0..3) {
-                    val p = (phase + i * .25f) % 1f
+                val cx = size.width * .5f
+                val cy = size.height * .61f
+                val base = minOf(size.width, size.height)
+                val stroke = 1.15.dp.toPx()
+                // Diffused light around the droplet impact point.
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(Color.White.copy(.11f), Color(0xFF8BDFFF).copy(.035f), Color.Transparent),
+                        center = Offset(cx, cy), radius = base * .48f,
+                    ),
+                    radius = base * .48f,
+                    center = Offset(cx, cy),
+                )
+                // Expanding rings with soft refracted highlights.
+                for (i in 0..4) {
+                    val p = (phase + i * .20f) % 1f
+                    val radius = base * (.025f + p * .48f)
+                    val alpha = (1f - p) * (1f - p) * .34f
                     drawCircle(
-                        color = Color.White.copy(alpha = (1f - p) * .20f),
-                        radius = size.width * (.08f + p * .72f),
-                        center = center,
-                        style = Stroke(width = 1.5.dp.toPx()),
+                        brush = Brush.sweepGradient(
+                            0f to Color.White.copy(alpha * .12f),
+                            .22f to Color.White.copy(alpha),
+                            .48f to Color(0xFF9BE4FF).copy(alpha * .38f),
+                            .72f to Color.White.copy(alpha * .08f),
+                            1f to Color.White.copy(alpha * .12f),
+                            center = Offset(cx, cy),
+                        ),
+                        radius = radius,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = stroke * (1f + p * .45f)),
+                    )
+                    drawCircle(
+                        color = Color(0xFFB8ECFF).copy(alpha * .20f),
+                        radius = radius + stroke * 2.2f,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = stroke * 2.8f),
                     )
                 }
+                // A tiny falling water bead, followed by a brief impact splash.
+                val dropT = secondary
+                val dropX = cx + base * .055f * kotlin.math.sin(dropT * 6.28318f)
+                val dropY = cy - base * (.19f - .13f * dropT)
+                val dropRadius = 2.2.dp.toPx() * (1f - dropT * .45f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(Color.White, Color(0xFFB9EFFF).copy(.72f), Color.Transparent),
+                        center = Offset(dropX - dropRadius * .35f, dropY - dropRadius * .4f),
+                        radius = dropRadius * 2.4f,
+                    ),
+                    radius = dropRadius * 2.4f,
+                    center = Offset(dropX, dropY),
+                )
+                val splash = (1f - kotlin.math.abs(dropT - .92f) / .12f).coerceIn(0f, 1f)
+                if (splash > 0f) {
+                    drawOval(
+                        color = Color.White.copy(.38f * splash),
+                        topLeft = Offset(cx - base * .055f, cy - 2.dp.toPx()),
+                        size = androidx.compose.ui.geometry.Size(base * .11f, 4.dp.toPx()),
+                        style = Stroke(width = stroke),
+                    )
+                    for (side in listOf(-1f, 1f)) {
+                        drawCircle(
+                            color = Color.White.copy(.48f * splash),
+                            radius = 1.4.dp.toPx(),
+                            center = Offset(cx + side * base * .055f, cy - base * .025f),
+                        )
+                    }
+                }
+                // A moving specular glint follows the expanding wave.
+                val angle = phase * 6.28318f
+                val glintRadius = base * (.10f + phase * .34f)
+                drawCircle(
+                    Color.White.copy(.28f * (1f - phase)),
+                    2.dp.toPx(),
+                    Offset(cx + kotlin.math.cos(angle) * glintRadius, cy + kotlin.math.sin(angle) * glintRadius),
+                )
             }
             "cloud" -> {
                 val y = size.height * .24f
