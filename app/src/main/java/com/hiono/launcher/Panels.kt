@@ -466,7 +466,7 @@ private fun NotifCards(list: List<LockNotif>, showBody: Boolean, maxH: Dp) {
         used += h
         count++
     }
-    Column(Modifier.fillMaxWidth().heightIn(max = maxH).clipToBounds(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().heightIn(max = maxH), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         list.take(count).forEach { n ->
             androidx.compose.runtime.key(n.key) {
                 NotifCard(n, showBody, fmt) {
