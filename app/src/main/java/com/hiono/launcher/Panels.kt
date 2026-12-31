@@ -289,15 +289,16 @@ private fun lockColor(name: String?): Color = Color(
 )
 
 @Composable
-private fun LockAtmosphere(style: String) {
-    if (style == "off") return
+private fun LockAtmosphere(style: String, swipeProgress: Float) {
+    if (style == "off" || swipeProgress <= 0.01f) return
     val transition = rememberInfiniteTransition(label = "lockAtmosphere")
     val phase by transition.animateFloat(
         initialValue = 0f, targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(4200), repeatMode = RepeatMode.Restart),
         label = "phase",
     )
-    Canvas(Modifier.fillMaxSize()) {
+    val transitionAlpha = (swipeProgress * 2.4f).coerceIn(0f, 1f) * (1f - swipeProgress * .55f)
+    Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = transitionAlpha }) {
         when (style) {
             "water" -> {
                 val center = Offset(size.width * .5f, size.height * .62f)
@@ -438,6 +439,42 @@ private fun NotifCard(n: LockNotif, showBody: Boolean, fmt: SimpleDateFormat, on
 }
 
 @OptIn(ExperimentalFoundationApi::class)
+
+@Composable
+private fun LockTutorialCard() {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFF273B55), Color(0xFF111D30))))
+            .border(1.dp, Color.White.copy(.16f), RoundedCornerShape(22.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Panduan layar kunci", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(
+                Modifier.size(width = 72.dp, height = 104.dp).clip(RoundedCornerShape(15.dp))
+                    .background(Brush.verticalGradient(listOf(Color(0xFF7097BD), Color(0xFF182B48))))
+                    .border(1.dp, Color.White.copy(.55f), RoundedCornerShape(15.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("09:41", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(7.dp))
+                    Icon(HionoIcons.of("arrow-up"), "Geser ke atas", tint = Color.White, modifier = Modifier.size(22.dp))
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.weight(1f)) {
+                Text("1. Tahan area kosong", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text("Editor akan muncul sebagai panel kaca.", color = Color.White.copy(.78f), fontSize = 11.sp)
+                Text("2. Geser dan cubit jam", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text("Pindahkan posisi dan ubah ukuran dengan dua jari.", color = Color.White.copy(.78f), fontSize = 11.sp)
+                Text("3. Pilih wallpaper lalu Simpan", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Text("Untuk efek karakter menutupi jam, pilih gambar PNG transparan pada opsi “Karakter di depan jam”.", color = Color.White.copy(.72f), fontSize = 11.sp)
+    }
+}
+
 @Composable
 private fun LockCover() {
     val ctx = LocalContext.current
@@ -597,7 +634,7 @@ private fun LockCover() {
         else if (bgGif != null) LockGif(bgGif, Modifier.fillMaxSize())
         else if (bg != null) Image(bg, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         Box(Modifier.fillMaxSize().background(tintBase))
-        LockAtmosphere(motion)
+        LockAtmosphere(motion, if (kind == "none") prog.value else 0f)
         if (kind != "none") Box(Modifier.fillMaxSize().graphicsLayer { alpha = prog.value }.background(Color.Black.copy(.32f)))
         // jam di belakang karakter: lapisan jam tersendiri, lalu karakter menutupinya
         if (fg != null) {
@@ -647,7 +684,7 @@ private fun LockCover() {
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) { NotifCards(lockNotifs, notifBody, maxHeight) }
                     Spacer(Modifier.height(12.dp))
                 } else Spacer(Modifier.weight(1f))
-                if (shortcuts) Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                if (shortcuts && !editing) Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     GlassKey({ shortcut(Intent(Intent.ACTION_DIAL)) }, 54.dp) {
                         Icon(HionoIcons.of("phone"), "Telepon", tint = Color.White, modifier = Modifier.size(24.dp))
                     }
@@ -692,14 +729,20 @@ private fun LockCover() {
                 Column(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                         .padding(horizontal = 18.dp, vertical = 24.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(Color.Black.copy(.78f))
-                        .border(1.dp, Color.White.copy(.25f), RoundedCornerShape(24.dp))
-                        .padding(14.dp),
+                        .clip(RoundedCornerShape(30.dp))
+                        .background(Brush.linearGradient(listOf(Color.White.copy(.28f), Color.White.copy(.12f), Color(0xFF8EA6C8).copy(.18f))))
+                        .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(.62f), Color.White.copy(.12f))), RoundedCornerShape(30.dp))
+                        .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("Atur layar kunci", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Geser satu jari untuk memindahkan jam, cubit dua jari untuk mengubah ukurannya.", color = Color.White.copy(.8f), fontSize = 12.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Personalisasi", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text("Layar kunci", color = Color.White.copy(.78f), fontSize = 12.sp)
+                        }
+                        Text("LIQUID GLASS", color = Color.White.copy(.72f), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text("Geser satu jari untuk memindahkan jam, cubit dua jari untuk mengubah ukuran.", color = Color.White.copy(.88f), fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         GlassKey({ wallpaperPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }, 44.dp) {
                             Icon(HionoIcons.of("display"), "Wallpaper", tint = Color.White, modifier = Modifier.size(20.dp))
