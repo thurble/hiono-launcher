@@ -17,9 +17,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import detectHorizontalDragGestures
+import detectTapGestures
+import detectTransformGestures
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.core.spring
@@ -353,7 +353,7 @@ private fun NotifCard(n: LockNotif, showBody: Boolean, fmt: SimpleDateFormat, on
         Modifier.fillMaxWidth()
             .onSizeChanged { w = it.width.toFloat() }
             .pointerInput(n.key) {
-                androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                detectHorizontalDragGestures(
                     onDragEnd = {
                         scope.launch {
                             if (kotlin.math.abs(off.value) > w * .3f) {
@@ -603,7 +603,7 @@ private fun LockCover() {
                     }
                 }
             }
-            .pointerInput(Unit) { androidx.compose.foundation.gestures.detectTapGestures(onLongPress = { startEdit() }) }
+            .pointerInput(Unit) { detectTapGestures(onLongPress = { startEdit() }) }
             .graphicsLayer {
                 alpha = if (!fx) fade.value * (if (kind == "none") 1f - prog.value else 1f)
                 else 1f - ((rv() - .5f) / .5f).coerceIn(0f, 1f)
@@ -713,7 +713,7 @@ private fun LockCover() {
             // satu jari memindah, dua jari mencubit untuk besar/kecil
             Box(
                 Modifier.fillMaxSize().pointerInput(target) {
-                    androidx.compose.foundation.gestures.detectTransformGestures { _, pan, zoom, _ ->
+                    detectTransformGestures { _, pan, zoom, _ ->
                         val d = density
                         when (target) {
                             "jam" -> { clockDx += pan.x / d; clockDy += pan.y / d; clockZoom = (clockZoom * zoom).coerceIn(.4f, 3f) }
