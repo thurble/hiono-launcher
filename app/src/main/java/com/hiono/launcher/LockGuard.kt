@@ -101,15 +101,19 @@ class LockA11yService : android.accessibilityservice.AccessibilityService() {
         if (pkg == packageName) return
         val cls = e.className?.toString()?.lowercase().orEmpty()
         val now = android.os.SystemClock.uptimeMillis()
-        if (now - last < 120) return
+        if (now - last < 180) return
         last = now
         if (pkg.contains("systemui")) {
-            // Recent Apps yang dihosting SystemUI: kembali ke Hiono
-            if (cls.contains("recents") || cls.contains("overview")) { home(); return }
+            // Recent Apps/Overview yang dihosting SystemUI: kembali ke Hiono.
+            // Event windows-changed membantu menangkap beberapa ROM Android 9+.
+            if (cls.contains("recents") || cls.contains("overview") || cls.contains("recentapps")) {
+                home()
+                return
+            }
             // Panel notifikasi / kontrol cepat: tutup, lalu ulangi karena animasi membuka butuh waktu
             closeShade()
-            handler.postDelayed({ if (lockShown) closeShade() }, 150)
-            handler.postDelayed({ if (lockShown) closeShade() }, 400)
+            handler.postDelayed({ if (lockShown) closeShade() }, 180)
+            handler.postDelayed({ if (lockShown) closeShade() }, 420)
             return
         }
         // Recent Apps yang dihosting launcher bawaan HP
