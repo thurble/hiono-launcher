@@ -462,7 +462,7 @@ private fun LockCover() {
     var clockY by remember { mutableFloatStateOf(sp.getFloat("clockY", 0f)) }
     var clockScale by remember { mutableFloatStateOf(sp.getFloat("clockScale", 1f)) }
     var motion by remember { mutableStateOf(sp.getString("lockMotion", "water") ?: "water") }
-    val density = LocalDensity.current
+    val density = LocalDensity.current.density
     val editScope = rememberCoroutineScope()
     val wallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) editScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -473,7 +473,7 @@ private fun LockCover() {
                 type == "image/gif" -> copyUriTo(ctx, uri, lockBgGif(ctx))
                 else -> savePhotoJpeg(ctx, uri, lockBgFile(ctx), 1600)
             }
-            withContext(kotlinx.coroutines.Dispatchers.Main) { bgVersion++ }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { bgVersion++ }
         }
     }
     val fg = remember { lockFgFile(ctx).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() } }
