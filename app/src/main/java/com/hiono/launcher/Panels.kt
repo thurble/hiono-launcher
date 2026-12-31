@@ -525,8 +525,9 @@ private fun LockCover() {
         }
     }
     val fg = remember { lockFgFile(ctx).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() } }
-    val fgScale = remember { sp.getInt("fgScale", 100) / 100f }
-    val fgY = remember { sp.getInt("fgY", 0) }
+    var fgScale by remember { mutableFloatStateOf(sp.getInt("fgScale", 100) / 100f) }
+    var fgX by remember { mutableFloatStateOf(sp.getFloat("fgX", 0f)) }
+    var fgY by remember { mutableFloatStateOf(sp.getInt("fgY", 0).toFloat()) }
     val owner = remember { OwnerLock.isOwner(ctx) }
     var unlocking by remember { mutableStateOf(false) }
     val bars = activity?.let { androidx.core.view.WindowCompat.getInsetsController(it.window, it.window.decorView) }
@@ -666,11 +667,20 @@ private fun LockCover() {
             }
             Image(
                 fg, null,
-                Modifier.fillMaxSize().graphicsLayer {
-                    scaleX = fgScale; scaleY = fgScale
-                    translationY = fgY * density
-                    if (kind != "none") alpha = (1f - prog.value * 1.5f).coerceIn(0f, 1f)
-                },
+                Modifier.fillMaxSize()
+                    .pointerInput(editing) {
+                        if (editing) detectTransformGestures { _, pan, zoom, _ ->
+                            fgX = (fgX + pan.x / density).coerceIn(-220f, 220f)
+                            fgY = (fgY + pan.y / density).coerceIn(-420f, 420f)
+                            fgScale = (fgScale * zoom).coerceIn(.35f, 2.8f)
+                        }
+                    }
+                    .graphicsLayer {
+                        scaleX = fgScale; scaleY = fgScale
+                        translationX = fgX * density
+                        translationY = fgY * density
+                        if (kind != "none") alpha = (1f - prog.value * 1.5f).coerceIn(0f, 1f)
+                    },
                 contentScale = ContentScale.Crop,
             )
         }
@@ -683,12 +693,20 @@ private fun LockCover() {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (clockPos == "tengah") Spacer(Modifier.weight(.45f)) else Spacer(Modifier.height(64.dp))
-                Box(Modifier.graphicsLayer {
-                    alpha = if (fg != null) 0f else 1f
-                    translationX = clockX * density
-                    translationY = clockY * density
-                    scaleX = clockScale; scaleY = clockScale
-                }) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate) }
+                Box(
+                    Modifier.graphicsLayer {
+                        alpha = if (fg != null) 0f else 1f
+                        translationX = clockX * density
+                        translationY = clockY * density
+                        scaleX = clockScale; scaleY = clockScale
+                    }.pointerInput(editing) {
+                        if (editing) detectTransformGestures { _, pan, zoom, _ ->
+                            clockX = (clockX + pan.x / density).coerceIn(-180f, 180f)
+                            clockY = (clockY + pan.y / density).coerceIn(-420f, 420f)
+                            clockScale = (clockScale * zoom).coerceIn(.55f, 1.8f)
+                        }
+                    },
+                ) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate) }
                 if (notifOn && lockNotifs.isNotEmpty()) {
                     Spacer(Modifier.height(22.dp))
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) { NotifCards(lockNotifs, notifBody, maxHeight) }
@@ -726,16 +744,14 @@ private fun LockCover() {
                 }
             }
         }
-        if (editing) {
-            Box(
-                Modifier.fillMaxSize().pointerInput(Unit) {
-                    detectTransformGestures { _, pan, zoom, _ ->
-                        clockX = (clockX + pan.x / density).coerceIn(-180f, 180f)
-                        clockY = (clockY + pan.y / density).coerceIn(-420f, 420f)
-                        clockScale = (clockScale * zoom).coerceIn(.55f, 1.8f)
-                    }
-                },
-            ) {
+        val editPanelScale by animateFloatAsState(if (editing) 1f else .94f, tween(280, easing = FastOutSlowInEasing), label = "editPanelScale")
+        val editPanelAlpha by animateFloatAsState(if (editing) 1f else 0f, tween(220), label = "editPanelAlpha")
+        AnimatedVisibility(
+            visible = editing,
+            enter = fadeIn(tween(220)) + scaleIn(initialScale = .96f, animationSpec = tween(280, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(160)) + scaleOut(targetScale = .97f, animationSpec = tween(160)),
+        ) {
+            Box(Modifier.fillMaxSize()) {
                 Column(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                         .padding(horizontal = 18.dp, vertical = 24.dp)
@@ -750,7 +766,6 @@ private fun LockCover() {
                             Text("Personalisasi", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                             Text("Layar kunci", color = Color.White.copy(.78f), fontSize = 12.sp)
                         }
-                        Text("LIQUID GLASS", color = Color.White.copy(.72f), fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
                     Text("Geser satu jari untuk memindahkan jam, cubit dua jari untuk mengubah ukuran.", color = Color.White.copy(.88f), fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -766,7 +781,10 @@ private fun LockCover() {
                         Spacer(Modifier.weight(1f))
                         GlassKey({
                             sp.edit().putFloat("clockX", clockX).putFloat("clockY", clockY)
-                                .putFloat("clockScale", clockScale).putString("lockMotion", motion).apply()
+                                .putFloat("clockScale", clockScale)
+                                .putFloat("fgX", fgX).putInt("fgY", fgY.roundToInt())
+                                .putInt("fgScale", (fgScale * 100).roundToInt())
+                                .putString("lockMotion", motion).apply()
                             editing = false
                         }, 44.dp) {
                             Icon(HionoIcons.of("check"), "Simpan", tint = Color.White, modifier = Modifier.size(20.dp))
@@ -1031,29 +1049,13 @@ fun LockSettings() {
     var bgVer by remember { mutableStateOf(0) }
     val hasFg = remember(bgVer) { lockFgFile(ctx).exists() }
     var ownerOn by remember { mutableStateOf(OwnerLock.isOwner(ctx)) }
-    val pickFg = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            savePhotoPng(ctx, uri, lockFgFile(ctx), 1600)
-            bgVer++
-        }
-    }
-    var fgScale by remember { mutableStateOf(sp.getInt("fgScale", 100)) }
-    var fgY by remember { mutableStateOf(sp.getInt("fgY", 0)) }
     val gray = Color.Gray
     Section("Tampilan layar kunci") {
         ChipsRow("Latar", listOf("Kaca" to "kaca", "Gelap" to "gelap", "Terang" to "terang"), style) {
             style = it; sp.edit().putString("style", it).apply()
         }
         Text("Tekan lama area kosong pada layar kunci untuk mengganti wallpaper, menggeser jam, dan mengubah ukurannya dengan dua jari.", color = gray, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-        ActionRow("Karakter di depan jam", if (hasFg) "Terpasang" else "Pilih PNG transparan; karakter akan menutupi jam") {
-            pickFg.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-        }
-        if (hasFg) {
-            SliderRow("Ukuran karakter", fgScale.toFloat(), 50f..200f, { "${it.roundToInt()}%" }) { fgScale = it.roundToInt(); sp.edit().putInt("fgScale", fgScale).apply() }
-            SliderRow("Posisi vertikal karakter", fgY.toFloat(), -300f..300f, { "${it.roundToInt()}" }) { fgY = it.roundToInt(); sp.edit().putInt("fgY", fgY).apply() }
-            ActionRow("Hapus karakter", "Jam kembali di depan") { lockFgFile(ctx).delete(); bgVer++ }
-        }
-        ChipsRow("Gaya jam", listOf("iOS kaca" to "ios", "Tipis" to "tipis", "Tebal" to "tebal"), clockStyle) {
+remove settings character section        ChipsRow("Gaya jam", listOf("iOS kaca" to "ios", "Tipis" to "tipis", "Tebal" to "tebal"), clockStyle) {
             clockStyle = it; sp.edit().putString("clockStyle", it).apply()
         }
         ChipsRow("Warna jam", listOf("Putih" to "putih", "Kuning" to "kuning", "Biru" to "biru", "Pink" to "pink", "Hijau" to "hijau"), clockColor) {
