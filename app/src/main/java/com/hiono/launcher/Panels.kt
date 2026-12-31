@@ -524,7 +524,13 @@ private fun LockCover() {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { bgVersion++ }
         }
     }
-    val fg = remember { lockFgFile(ctx).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() } }
+    val characterPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) editScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            savePhotoPng(ctx, uri, lockFgFile(ctx), 1600)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { bgVersion++ }
+        }
+    }
+    val fg = remember(bgVersion) { lockFgFile(ctx).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() } }
     var fgScale by remember { mutableFloatStateOf(sp.getInt("fgScale", 100) / 100f) }
     var fgX by remember { mutableFloatStateOf(sp.getFloat("fgX", 0f)) }
     var fgY by remember { mutableFloatStateOf(sp.getInt("fgY", 0).toFloat()) }
@@ -744,8 +750,6 @@ private fun LockCover() {
                 }
             }
         }
-        val editPanelScale by animateFloatAsState(if (editing) 1f else .94f, tween(280, easing = FastOutSlowInEasing), label = "editPanelScale")
-        val editPanelAlpha by animateFloatAsState(if (editing) 1f else 0f, tween(220), label = "editPanelAlpha")
         AnimatedVisibility(
             visible = editing,
             enter = fadeIn(tween(220)) + scaleIn(initialScale = .96f, animationSpec = tween(280, easing = FastOutSlowInEasing)),
@@ -771,6 +775,18 @@ private fun LockCover() {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         GlassKey({ wallpaperPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }, 44.dp) {
                             Icon(HionoIcons.of("display"), "Wallpaper", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                        GlassKey({
+                            characterPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }, 44.dp) {
+                            Icon(HionoIcons.of("image"), "Pilih karakter PNG", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                        if (fg != null) GlassKey({
+                            lockFgFile(ctx).delete()
+                            fgX = 0f; fgY = 0f; fgScale = 1f; bgVersion++
+                            sp.edit().remove("fgX").remove("fgY").remove("fgScale").apply()
+                        }, 44.dp) {
+                            Icon(HionoIcons.of("trash"), "Hapus karakter", tint = Color.White, modifier = Modifier.size(20.dp))
                         }
                         GlassKey({
                             clockX = 0f; clockY = 0f; clockScale = 1f
