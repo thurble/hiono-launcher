@@ -643,6 +643,7 @@ private fun LockCover() {
         else if (bg != null) Image(bg, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         Box(Modifier.fillMaxSize().background(tintBase))
         LockAtmosphere(motion, if (kind == "none") prog.value else 0f)
+        LockChargingPanel()
         if (kind != "none") Box(Modifier.fillMaxSize().graphicsLayer { alpha = prog.value }.background(Color.Black.copy(.32f)))
         // jam di belakang karakter: lapisan jam tersendiri, lalu karakter menutupinya
         if (fg != null) {
