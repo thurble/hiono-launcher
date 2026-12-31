@@ -1062,7 +1062,7 @@ fun LockSettings() {
             ctx.open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
         Text(
-            "Layanan ini hanya menutup bilah notifikasi saat layar kunci Hiono tampil. Tidak membaca isi layar. Bila tombolnya abu-abu (Android 13+): Info aplikasi Hiono, menu titik tiga, Izinkan pengaturan terbatas.",
+            "Saat layar kunci tampil, Accessibility mencoba menutup panel notifikasi/Pengaturan Cepat dan mengembalikan layar dari Recent Apps (Android 9+). Hasil bergantung pada versi Android dan ROM; pemblokiran penuh tetap memerlukan Mode pemilik perangkat atau sematkan layar. Hiono tidak membaca isi layar. Bila tombolnya abu-abu (Android 13+): Info aplikasi Hiono, menu titik tiga, Izinkan pengaturan terbatas.",
             color = gray, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
         )
         SwitchRow("Kunci sistem (sematkan layar)", pinSys) { pinSys = it; sp.edit().putBoolean("pinSys", it).apply() }
