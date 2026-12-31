@@ -71,16 +71,49 @@ fun a11yOn(ctx: Context): Boolean = runCatching {
  * Tidak membaca isi layar (canRetrieveWindowContent = false).
  */
 class LockA11yService : android.accessibilityservice.AccessibilityService() {
+    companion object { @Volatile var instance: LockA11yService? = null }
+
     private var last = 0L
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val homePkgs: Set<String> by lazy {
+        runCatching {
+            packageManager.queryIntentActivities(
+                android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME),
+                android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
+            ).map { it.activityInfo.packageName }.toSet() - packageName
+        }.getOrDefault(emptySet())
+    }
+
+    override fun onServiceConnected() { instance = this }
+
+    override fun onUnbind(intent: android.content.Intent?): Boolean { instance = null; return super.onUnbind(intent) }
+
+    private fun home() { if (!bioBusy) performGlobalAction(GLOBAL_ACTION_HOME) }
+
+    private fun closeShade() {
+        if (Build.VERSION.SDK_INT >= 31) performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+        else if (!bioBusy) performGlobalAction(GLOBAL_ACTION_BACK)
+    }
 
     override fun onAccessibilityEvent(e: android.view.accessibility.AccessibilityEvent?) {
         if (e == null || !lockShown) return
-        if (e.packageName?.toString()?.contains("systemui") != true) return
+        val pkg = e.packageName?.toString() ?: return
+        if (pkg == packageName) return
+        val cls = e.className?.toString()?.lowercase().orEmpty()
         val now = android.os.SystemClock.uptimeMillis()
-        if (now - last < 150) return
+        if (now - last < 120) return
         last = now
-        if (Build.VERSION.SDK_INT >= 31) performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
-        else if (!bioBusy) performGlobalAction(GLOBAL_ACTION_BACK)
+        if (pkg.contains("systemui")) {
+            // Recent Apps yang dihosting SystemUI: kembali ke Hiono
+            if (cls.contains("recents") || cls.contains("overview")) { home(); return }
+            // Panel notifikasi / kontrol cepat: tutup, lalu ulangi karena animasi membuka butuh waktu
+            closeShade()
+            handler.postDelayed({ if (lockShown) closeShade() }, 150)
+            handler.postDelayed({ if (lockShown) closeShade() }, 400)
+            return
+        }
+        // Recent Apps yang dihosting launcher bawaan HP
+        if (!lockAllowOther && (pkg in homePkgs || cls.contains("recents"))) home()
     }
 
     override fun onInterrupt() {}
@@ -115,4 +148,105 @@ class LockKeepService : android.app.Service() {
         LockWatcher.start(application)
         return START_STICKY
     }
+}
+
+class HionoAdmin : android.app.admin.DeviceAdminReceiver()
+
+/**
+ * Blokir penuh bilah status (panel notifikasi/kontrol cepat) dan Recent Apps. Hanya mungkin bila Hiono dijadikan
+ * pemilik perangkat lewat adb; selain itu semua fungsi di sini tidak berbuat apa-apa.
+ */
+@Suppress("DEPRECATION")
+object OwnerLock {
+    private fun dpm(c: Context) = c.getSystemService(Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager
+    private fun admin(c: Context) = android.content.ComponentName(c, HionoAdmin::class.java)
+
+    fun isOwner(c: Context): Boolean = runCatching { dpm(c).isDeviceOwnerApp(c.packageName) }.getOrDefault(false)
+
+    fun bar(c: Context, off: Boolean) {
+        if (isOwner(c)) runCatching { dpm(c).setStatusBarDisabled(admin(c), off) }
+    }
+
+    fun enter(a: android.app.Activity) {
+        if (!isOwner(a)) return
+        runCatching {
+            val d = dpm(a)
+            val ad = admin(a)
+            d.setLockTaskPackages(ad, arrayOf(a.packageName))
+            if (Build.VERSION.SDK_INT >= 28) d.setLockTaskFeatures(ad, android.app.admin.DevicePolicyManager.LOCK_TASK_FEATURE_NONE)
+            d.setStatusBarDisabled(ad, true)
+            a.startLockTask()
+        }
+    }
+
+    fun leave(a: android.app.Activity) {
+        if (!isOwner(a)) return
+        runCatching { a.stopLockTask() }
+        bar(a, false)
+    }
+
+    fun release(c: Context) {
+        runCatching { bar(c, false); dpm(c).clearDeviceOwnerApp(c.packageName) }
+    }
+}
+
+/** GIF bergerak sebagai latar penuh (Android 9 ke atas). */
+@Composable
+fun LockGif(file: java.io.File, modifier: androidx.compose.ui.Modifier) {
+    if (Build.VERSION.SDK_INT < 28) return
+    val d = androidx.compose.runtime.remember(file) {
+        runCatching { android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(file)) }.getOrNull()
+    } ?: return
+    DisposableEffect(d) { onDispose { (d as? android.graphics.drawable.AnimatedImageDrawable)?.stop() } }
+    androidx.compose.ui.viewinterop.AndroidView(
+        factory = { c -> android.widget.ImageView(c).apply { scaleType = android.widget.ImageView.ScaleType.CENTER_CROP } },
+        modifier = modifier,
+        update = {
+            it.setImageDrawable(d)
+            (d as? android.graphics.drawable.AnimatedImageDrawable)?.apply { repeatCount = android.graphics.drawable.AnimatedImageDrawable.REPEAT_INFINITE; start() }
+        },
+    )
+}
+
+/** Video diputar berulang, tanpa suara, memenuhi layar (potong tepi). Memakai TextureView agar ikut memudar bersama layar kunci. */
+@Composable
+fun LockVideo(file: java.io.File, modifier: androidx.compose.ui.Modifier) {
+    androidx.compose.ui.viewinterop.AndroidView(
+        modifier = modifier,
+        factory = { c ->
+            android.view.TextureView(c).apply {
+                val tv = this
+                var mp: android.media.MediaPlayer? = null
+                var vw = 0
+                var vh = 0
+                fun fit() {
+                    if (vw <= 0 || vh <= 0 || tv.width == 0 || tv.height == 0) return
+                    val s = maxOf(tv.width.toFloat() / vw, tv.height.toFloat() / vh)
+                    tv.setTransform(android.graphics.Matrix().apply { setScale(s * vw / tv.width, s * vh / tv.height, tv.width / 2f, tv.height / 2f) })
+                }
+                surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                    override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                        runCatching {
+                            mp = android.media.MediaPlayer().apply {
+                                setDataSource(file.path)
+                                setSurface(android.view.Surface(st))
+                                isLooping = true
+                                setVolume(0f, 0f)
+                                setOnVideoSizeChangedListener { _, a, b -> vw = a; vh = b; fit() }
+                                setOnPreparedListener { it.start() }
+                                prepareAsync()
+                            }
+                        }
+                    }
+                    override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) { fit() }
+                    override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
+                        runCatching { mp?.release() }
+                        mp = null
+                        return true
+                    }
+                    override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+                }
+            }
+        },
+    )
 }

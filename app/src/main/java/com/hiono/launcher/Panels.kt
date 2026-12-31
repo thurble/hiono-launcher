@@ -8,6 +8,8 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.Dp
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -16,7 +18,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.core.spring
@@ -38,7 +39,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -74,6 +75,12 @@ var lockReveal by mutableFloatStateOf(0f)
 
 /** true saat prompt sidik jari sedang tampil, agar layanan aksesibilitas tidak membatalkannya. */
 @Volatile var bioBusy = false
+
+/** true bila MainActivity sedang di depan (resumed). */
+@Volatile var hionoResumed = false
+
+/** true setelah pintasan telepon/kamera dipakai: izinkan app lain tanpa ditendang kembali. Direset saat layar mati atau Hiono kembali. */
+@Volatile var lockAllowOther = false
 
 private val glass = Color.White.copy(.18f)
 
@@ -117,6 +124,7 @@ fun LockScreen() {
  */
 object LockWatcher {
     private var started = false
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
 
     fun start(app: android.app.Application) {
         if (started) return
@@ -125,13 +133,18 @@ object LockWatcher {
         val r = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, i: Intent?) {
                 val sp = prefsLock(app)
+                handler.removeCallbacksAndMessages(null)
                 if (i?.action == Intent.ACTION_SCREEN_ON) {
-                    if (kg.isKeyguardLocked) lockShown = false else if (lockShown) bringFront(app)
+                    if (kg.isKeyguardLocked) { lockShown = false; OwnerLock.bar(app, false); return }
+                    // beri waktu activity naik sendiri; bila belum, paksa lewat beberapa jalur
+                    if (lockShown) handler.postDelayed({ ensureFront(app, 1) }, 600)
                     return
                 }
                 lockEpoch++
+                lockAllowOther = false
                 lockShown = sp.getBoolean("lock", true)
-                if (lockShown) bringFront(app)
+                if (lockShown) OwnerLock.bar(app, true)
+                if (lockShown) { launchFront(app); handler.postDelayed({ ensureFront(app, 1) }, 900) }
             }
         }
         androidx.core.content.ContextCompat.registerReceiver(
@@ -141,8 +154,24 @@ object LockWatcher {
         )
     }
 
-    /** Android 10+ menahan activity yang dibuka dari latar belakang; jendela kecil tak terlihat ini membuatnya diizinkan. */
-    private fun bringFront(app: Context) {
+    /** Dipanggil MainActivity saat tampil di depan: hentikan semua upaya paksa dan hapus notifikasi cadangan. */
+    fun onFront(ctx: Context) {
+        handler.removeCallbacksAndMessages(null)
+        lockAllowOther = false
+        runCatching { (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).cancel(8) }
+    }
+
+    /** Ulangi sampai Hiono benar-benar di depan: buka activity, tekan HOME lewat aksesibilitas (tidak dibatasi Android), lalu notifikasi layar penuh. */
+    private fun ensureFront(app: Context, attempt: Int) {
+        if (!lockShown || hionoResumed) return
+        if (attempt % 2 == 1) LockA11yService.instance?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+        else launchFront(app)
+        if (attempt == 4) postFullScreen(app)
+        if (attempt < 8) handler.postDelayed({ ensureFront(app, attempt + 1) }, 500)
+    }
+
+    /** Android 10+ menahan activity dari latar belakang; jendela kecil tak terlihat ini membuatnya diizinkan, jadi diberi waktu tampil dulu. */
+    private fun launchFront(app: Context) {
         if (!Settings.canDrawOverlays(app)) return
         val wm = app.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager
         var v: android.view.View? = null
@@ -161,11 +190,34 @@ object LockWatcher {
             )
             v = view
         }
-        app.open(
-            Intent(app, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-        )
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ v?.let { runCatching { wm.removeView(it) } } }, 2500)
+        handler.postDelayed({
+            app.open(
+                Intent(app, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            )
+        }, 250)
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ v?.let { runCatching { wm.removeView(it) } } }, 4000)
+    }
+
+    private fun postFullScreen(app: Context) {
+        runCatching {
+            val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(
+                android.app.NotificationChannel("lockfs", "Buka layar kunci", android.app.NotificationManager.IMPORTANCE_HIGH),
+            )
+            val pi = android.app.PendingIntent.getActivity(
+                app, 1,
+                Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+                android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            @Suppress("DEPRECATION")
+            val b = if (Build.VERSION.SDK_INT >= 26) android.app.Notification.Builder(app, "lockfs") else android.app.Notification.Builder(app)
+            nm.notify(
+                8,
+                b.setSmallIcon(android.R.drawable.ic_lock_idle_lock).setContentTitle("Layar kunci Hiono")
+                    .setContentText("Ketuk untuk membuka layar kunci").setFullScreenIntent(pi, true).setContentIntent(pi).setAutoCancel(true).build(),
+            )
+        }
     }
 }
 
@@ -177,6 +229,10 @@ private fun lockoutMs(fails: Int): Long =
     if (fails < 5) 0L else minOf(30_000L shl (fails - 5).coerceAtMost(5), 900_000L)
 
 fun lockBgFile(ctx: Context) = File(ctx.filesDir, "lock_bg.jpg")
+fun lockBgGif(ctx: Context) = File(ctx.filesDir, "lock_bg.gif")
+fun lockBgVideo(ctx: Context) = File(ctx.filesDir, "lock_bg.mp4")
+fun lockFgFile(ctx: Context) = File(ctx.filesDir, "lock_fg.png")
+private fun anyLockBg(ctx: Context) = lockBgFile(ctx).exists() || lockBgGif(ctx).exists() || lockBgVideo(ctx).exists()
 
 @android.annotation.SuppressLint("NewApi")
 private fun bioAvailable(ctx: Context): Boolean = runCatching {
@@ -248,10 +304,19 @@ private fun LockClock(now: Date, pattern: String, size: Int, style: String, colo
 }
 
 @Composable
-private fun NotifCards(list: List<LockNotif>, showBody: Boolean) {
+private fun NotifCards(list: List<LockNotif>, showBody: Boolean, maxH: Dp) {
     val fmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        list.take(4).forEach { n ->
+    // tampilkan hanya kartu yang muat di ruang tersedia agar tidak menutupi tombol telepon dan kamera
+    var used = 0f
+    var count = 0
+    for (n in list) {
+        val h = 84f + (if (showBody && n.image != null) 178f else 0f) + 8f
+        if (count > 0 && used + h > maxH.value - 26f) break
+        used += h
+        count++
+    }
+    Column(Modifier.fillMaxWidth().heightIn(max = maxH).clipToBounds(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        list.take(count).forEach { n ->
             androidx.compose.runtime.key(n.key) {
                 NotifCard(n, showBody, fmt) {
                     lockNotifs = lockNotifs.filter { it.key != n.key }
@@ -259,7 +324,7 @@ private fun NotifCards(list: List<LockNotif>, showBody: Boolean) {
                 }
             }
         }
-        if (list.size > 4) Text("+${list.size - 4} lainnya", color = Color.White.copy(.8f), fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        if (list.size > count) Text("+${list.size - count} lainnya", color = Color.White.copy(.8f), fontSize = 12.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
@@ -274,7 +339,7 @@ private fun NotifCard(n: LockNotif, showBody: Boolean, fmt: SimpleDateFormat, on
         Modifier.fillMaxWidth()
             .onSizeChanged { w = it.width.toFloat() }
             .pointerInput(n.key) {
-                detectHorizontalDragGestures(
+                androidx.compose.foundation.gestures.detectHorizontalDragGestures(
                     onDragEnd = {
                         scope.launch {
                             if (kotlin.math.abs(off.value) > w * .3f) {
@@ -339,6 +404,12 @@ private fun LockCover() {
     val pinSys = remember { sp.getBoolean("pinSys", false) && kind != "none" }
     val bioOn = remember { fingerKind || (sp.getBoolean("bio", false) && kind != "none" && bioOk) }
     val bg = remember { lockBgFile(ctx).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() } }
+    val bgGif = remember { lockBgGif(ctx).takeIf { it.exists() } }
+    val bgVideo = remember { lockBgVideo(ctx).takeIf { it.exists() } }
+    val fg = remember { lockFgFile(ctx).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() } }
+    val fgScale = remember { sp.getInt("fgScale", 100) / 100f }
+    val fgY = remember { sp.getInt("fgY", 0) }
+    val owner = remember { OwnerLock.isOwner(ctx) }
     var unlocking by remember { mutableStateOf(false) }
     val bars = activity?.let { androidx.core.view.WindowCompat.getInsetsController(it.window, it.window.decorView) }
     val all = androidx.core.view.WindowInsetsCompat.Type.systemBars()
@@ -351,6 +422,7 @@ private fun LockCover() {
             win?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
             bars?.show(all)
             lockReveal = 0f
+            if (owner) activity?.let { OwnerLock.leave(it) }
             runCatching { activity?.stopLockTask() }
         }
     }
@@ -358,7 +430,8 @@ private fun LockCover() {
     // minta sematkan layar SEKALI per sesi layar kunci (tidak berulang tiap activity dimulai ulang)
     var pinTried by remember { mutableStateOf(false) }
     LaunchedEffect(enterTick) {
-        if (pinSys && !unlocking && !pinTried) {
+        if (owner && !unlocking) activity?.let { OwnerLock.enter(it) }
+        else if (pinSys && !unlocking && !pinTried) {
             pinTried = true
             val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
             if (am.lockTaskModeState == android.app.ActivityManager.LOCK_TASK_MODE_NONE) runCatching { activity?.startLockTask() }
@@ -395,7 +468,7 @@ private fun LockCover() {
         return false
     }
     LaunchedEffect(pad) { if (pad && bioOn && remaining == 0L) { delay(260); askFinger(ctx, useDevice) { attempt(true) } } }
-    fun shortcut(i: Intent) { runCatching { activity?.stopLockTask() }; pinTried = false; ctx.open(i) }
+    fun shortcut(i: Intent) { runCatching { activity?.stopLockTask() }; pinTried = false; lockAllowOther = true; ctx.open(i) }
     LaunchedEffect(Unit) { snapshotFlow { if (kind == "none") prog.value else 1f - fade.value }.collect { lockReveal = it } }
     val style = sp.getString("style", "kaca")
     val clockStyle = sp.getString("clockStyle", "ios") ?: "ios"
@@ -442,9 +515,35 @@ private fun LockCover() {
             }
             .clickable(remember { MutableInteractionSource() }, null) {},
     ) {
-        if (bg != null) Image(bg, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (bgVideo != null) LockVideo(bgVideo, Modifier.fillMaxSize())
+        else if (bgGif != null) LockGif(bgGif, Modifier.fillMaxSize())
+        else if (bg != null) Image(bg, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         Box(Modifier.fillMaxSize().background(tintBase))
         if (kind != "none") Box(Modifier.fillMaxSize().graphicsLayer { alpha = prog.value }.background(Color.Black.copy(.32f)))
+        // jam di belakang karakter: lapisan jam tersendiri, lalu karakter menutupinya
+        if (fg != null) {
+            if (homeVisible) Box(Modifier.fillMaxSize().padding(24.dp)) {
+                Column(
+                    Modifier.fillMaxSize().graphicsLayer {
+                        translationY = -prog.value * size.height * .08f
+                        if (kind != "none") alpha = (1f - prog.value * 1.5f).coerceIn(0f, 1f)
+                    },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (clockPos == "tengah") Spacer(Modifier.weight(.45f)) else Spacer(Modifier.height(64.dp))
+                    Box { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate) }
+                }
+            }
+            Image(
+                fg, null,
+                Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = fgScale; scaleY = fgScale
+                    translationY = fgY * density
+                    if (kind != "none") alpha = (1f - prog.value * 1.5f).coerceIn(0f, 1f)
+                },
+                contentScale = ContentScale.Crop,
+            )
+        }
         Box(Modifier.fillMaxSize().padding(24.dp)) {
             if (homeVisible) Column(
                 Modifier.fillMaxSize().graphicsLayer {
@@ -454,12 +553,12 @@ private fun LockCover() {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (clockPos == "tengah") Spacer(Modifier.weight(.45f)) else Spacer(Modifier.height(64.dp))
-                LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate)
+                Box(Modifier.graphicsLayer { alpha = if (fg != null) 0f else 1f }) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate) }
                 if (notifOn && lockNotifs.isNotEmpty()) {
                     Spacer(Modifier.height(22.dp))
-                    NotifCards(lockNotifs, notifBody)
-                }
-                Spacer(Modifier.weight(1f))
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) { NotifCards(lockNotifs, notifBody, maxHeight) }
+                    Spacer(Modifier.height(12.dp))
+                } else Spacer(Modifier.weight(1f))
                 if (shortcuts) Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     GlassKey({ shortcut(Intent(Intent.ACTION_DIAL)) }, 54.dp) {
                         Icon(HionoIcons.of("phone"), "Telepon", tint = Color.White, modifier = Modifier.size(24.dp))
@@ -738,22 +837,48 @@ fun LockSettings() {
     var bioNote by remember { mutableStateOf("") }
     var pinSys by remember { mutableStateOf(sp.getBoolean("pinSys", false)) }
     var bgVer by remember { mutableStateOf(0) }
-    val hasBg = remember(bgVer) { lockBgFile(ctx).exists() }
+    val hasBg = remember(bgVer) { anyLockBg(ctx) }
+    val hasFg = remember(bgVer) { lockFgFile(ctx).exists() }
+    var ownerOn by remember { mutableStateOf(OwnerLock.isOwner(ctx)) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            savePhotoJpeg(ctx, uri, lockBgFile(ctx), 1600)
+            val type = ctx.contentResolver.getType(uri).orEmpty()
+            lockBgFile(ctx).delete(); lockBgGif(ctx).delete(); lockBgVideo(ctx).delete()
+            when {
+                type.startsWith("video/") -> copyUriTo(ctx, uri, lockBgVideo(ctx))
+                type == "image/gif" -> copyUriTo(ctx, uri, lockBgGif(ctx))
+                else -> savePhotoJpeg(ctx, uri, lockBgFile(ctx), 1600)
+            }
             bgVer++
         }
     }
+    val pickFg = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            savePhotoPng(ctx, uri, lockFgFile(ctx), 1600)
+            bgVer++
+        }
+    }
+    var fgScale by remember { mutableStateOf(sp.getInt("fgScale", 100)) }
+    var fgY by remember { mutableStateOf(sp.getInt("fgY", 0)) }
     val gray = Color.Gray
     Section("Tampilan layar kunci") {
         ChipsRow("Latar", listOf("Kaca" to "kaca", "Gelap" to "gelap", "Terang" to "terang"), style) {
             style = it; sp.edit().putString("style", it).apply()
         }
-        ActionRow("Gambar latar", if (hasBg) "Gambar sendiri" else "Memakai wallpaper HP") {
-            pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        ActionRow("Latar belakang jam", if (hasBg) "Terpasang (gambar, GIF, atau video)" else "Memakai wallpaper HP. Bisa gambar, GIF, atau video") {
+            pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
         }
-        if (hasBg) ActionRow("Hapus gambar latar", "Kembali ke wallpaper HP") { lockBgFile(ctx).delete(); bgVer++ }
+        if (hasBg) ActionRow("Hapus latar belakang", "Kembali ke wallpaper HP") {
+            lockBgFile(ctx).delete(); lockBgGif(ctx).delete(); lockBgVideo(ctx).delete(); bgVer++
+        }
+        ActionRow("Karakter di depan jam", if (hasFg) "Terpasang" else "Pilih PNG transparan; karakter akan menutupi jam") {
+            pickFg.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
+        if (hasFg) {
+            SliderRow("Ukuran karakter", fgScale.toFloat(), 50f..200f, { "${it.roundToInt()}%" }) { fgScale = it.roundToInt(); sp.edit().putInt("fgScale", fgScale).apply() }
+            SliderRow("Posisi vertikal karakter", fgY.toFloat(), -300f..300f, { "${it.roundToInt()}" }) { fgY = it.roundToInt(); sp.edit().putInt("fgY", fgY).apply() }
+            ActionRow("Hapus karakter", "Jam kembali di depan") { lockFgFile(ctx).delete(); bgVer++ }
+        }
         ChipsRow("Gaya jam", listOf("iOS kaca" to "ios", "Tipis" to "tipis", "Tebal" to "tebal"), clockStyle) {
             clockStyle = it; sp.edit().putString("clockStyle", it).apply()
         }
@@ -812,6 +937,14 @@ fun LockSettings() {
         if (bioNote.isNotEmpty()) Text(bioNote, color = Color(0xFFFF453A), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp))
         SwitchRow("Blokir geser bilah notifikasi dan pengaturan cepat", blockBar) { blockBar = it; sp.edit().putBoolean("blockBar", it).apply() }
         SwitchRow("Jaga layar kunci tetap aktif", keep) { keep = it; sp.edit().putBoolean("keep", it).apply(); syncKeepService(ctx) }
+        if (ownerOn) ActionRow("Mode pemilik perangkat", "Aktif: bilah status dan Recent Apps diblokir penuh saat layar kunci. Ketuk untuk melepas") {
+            OwnerLock.release(ctx); ownerOn = false
+        } else androidx.compose.foundation.text.selection.SelectionContainer {
+            Text(
+                "Blokir penuh (opsional): jalankan satu kali dari Termux atau PC, setelah menghapus sementara akun Google/Mi dari HP:\nadb shell dpm set-device-owner ${ctx.packageName}/.HionoAdmin\nBisa dilepas lewat menu ini. Tanpa ini, blokir hanya terbaik-usaha lewat layanan aksesibilitas.",
+                color = gray, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+        }
         ActionRow("Layanan aksesibilitas Hiono", if (a11yOn(ctx)) "Aktif: bilah notifikasi ditutup otomatis" else "Belum aktif. Ketuk untuk mengaktifkan") {
             ctx.open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }

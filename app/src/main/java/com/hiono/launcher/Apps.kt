@@ -440,3 +440,20 @@ object IconCache {
         return out
     }
 }
+
+/** Simpan gambar sebagai PNG agar transparansi (karakter tanpa latar) tetap ada. */
+fun savePhotoPng(ctx: Context, uri: Uri, dest: File, maxPx: Int): Boolean = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    var sample = 1
+    while (bounds.outWidth / sample > maxPx) sample *= 2
+    val bmp = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
+        ?: return@runCatching false
+    dest.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    true
+}.getOrDefault(false)
+
+/** Salin berkas apa adanya (GIF / video). */
+fun copyUriTo(ctx: Context, uri: Uri, dest: File): Boolean = runCatching {
+    ctx.contentResolver.openInputStream(uri)?.use { i -> dest.outputStream().use { o -> i.copyTo(o) } } != null
+}.getOrDefault(false)

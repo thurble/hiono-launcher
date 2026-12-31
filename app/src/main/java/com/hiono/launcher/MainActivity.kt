@@ -161,6 +161,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         HionoCrashLog.install(this)
         syncKeepService(this)
+        if (!lockShown) OwnerLock.bar(this, false)
         inspectPreviousExit()
         val clear = android.graphics.Color.TRANSPARENT
         enableEdgeToEdge(SystemBarStyle.dark(clear), SystemBarStyle.dark(clear))
@@ -199,6 +200,13 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         tick++
+        hionoResumed = true
+        LockWatcher.onFront(this)
+    }
+
+    override fun onPause() {
+        hionoResumed = false
+        super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {

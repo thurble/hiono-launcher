@@ -342,6 +342,9 @@ fun HionoApp(
         prefs.setDock(k)
         dockKeys = k
     }
+    // Bekukan dock bawaan: kalau tidak, menyembunyikan/menghapus app dock membuat sistem memilih 4 app lain
+    // ke dock dan seluruh susunan layar utama bergeser sendiri.
+    LaunchedEffect(dock) { if (dockKeys == null && dock.isNotEmpty()) saveDock(dock) }
     fun reorder(drag: String, target: String) {
         val keys = ordered.map { it.key }.toMutableList()
         val from = keys.indexOf(drag)
