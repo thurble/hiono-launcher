@@ -1,5 +1,7 @@
 package com.hiono.launcher
 
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.ContentScale
@@ -9,6 +11,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.Dp
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -17,13 +20,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import android.content.*
@@ -43,7 +42,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -296,13 +294,17 @@ private fun lockColor(name: String?): Color = Color(
 )
 
 @Composable
-private fun LockClock(now: Date, pattern: String, size: Int, style: String, color: Color, showDate: Boolean) {
+private fun LockClock(now: Date, pattern: String, size: Int, style: String, color: Color, showDate: Boolean, compact: Boolean = false) {
     val id = Locale("id", "ID")
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         if (showDate) Text(
-            SimpleDateFormat("EEEE, d MMMM", id).format(now), color = color.copy(alpha = .92f),
+            SimpleDateFormat(if (style == "tinggi") "EEE d MMMM" else "EEEE, d MMMM", id).format(now), color = color.copy(alpha = .92f),
             fontSize = 19.sp, fontWeight = FontWeight.Medium,
         )
+        if (style == "tinggi") {
+            TallDigits(SimpleDateFormat(pattern, id).format(now), color, (if (compact) 150 else size * 4).dp)
+            return@Column
+        }
         val glassFill = if (style == "ios") Modifier
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
@@ -342,6 +344,72 @@ private fun NotifCards(list: List<LockNotif>, showBody: Boolean, maxH: Dp) {
     }
 }
 
+/** Digit tinggi-ramping bergaya kaca redup, direntangkan pas ke lebar layar. */
+@Composable
+private fun TallDigits(text: String, color: Color, height: Dp) {
+    val paint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.NORMAL)
+            textSize = 400f
+            textScaleX = .7f
+        }
+    }
+    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(height).padding(top = 8.dp)) {
+        val r = android.graphics.Rect()
+        paint.getTextBounds(text, 0, text.length, r)
+        val c = drawContext.canvas.nativeCanvas
+        c.save()
+        c.scale(size.width / r.width(), size.height / r.height())
+        c.translate(-r.left.toFloat(), -r.top.toFloat())
+        paint.style = android.graphics.Paint.Style.FILL
+        paint.color = color.copy(alpha = .30f).toArgb()
+        c.drawText(text, 0f, 0f, paint)
+        paint.style = android.graphics.Paint.Style.STROKE
+        paint.strokeWidth = 1.5f
+        paint.color = color.copy(alpha = .55f).toArgb()
+        c.drawText(text, 0f, 0f, paint)
+        c.restore()
+    }
+}
+
+/** Geser atas: bersih -> tumpuk -> daftar. Geser bawah: kebalikannya. */
+@Composable
+private fun NotifStack(list: List<LockNotif>, showBody: Boolean, maxH: Dp, mode: Int, onMode: (Int) -> Unit) {
+    val fmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val current by rememberUpdatedState(mode)
+    Box(
+        Modifier.fillMaxWidth().pointerInput(Unit) {
+            var dy = 0f
+            detectVerticalDragGestures(
+                onDragStart = { dy = 0f },
+                onDragEnd = { if (dy < -40f) onMode((current + 1).coerceAtMost(2)) else if (dy > 40f) onMode((current - 1).coerceAtLeast(0)) },
+            ) { c, d -> c.consume(); dy += d }
+        },
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        when (mode) {
+            0 -> Text("${list.size} notifikasi - geser ke atas", color = Color.White.copy(.7f), fontSize = 13.sp, modifier = Modifier.padding(14.dp))
+            1 -> Box(contentAlignment = Alignment.BottomCenter) {
+                // lapisan di belakang kartu teratas
+                for (i in minOf(list.size - 1, 2) downTo 1) Box(
+                    Modifier.padding(horizontal = (14 * i).dp).fillMaxWidth().height(40.dp)
+                        .clip(RoundedCornerShape(22.dp)).background(Color.White.copy(.16f / i)),
+                )
+                val n = list.first()
+                Box(Modifier.padding(bottom = (8 * minOf(list.size - 1, 2)).dp)) {
+                    androidx.compose.runtime.key(n.key) {
+                        NotifCard(n, showBody, fmt) {
+                            lockNotifs = lockNotifs.filter { it.key != n.key }
+                            runCatching { notifService?.cancelNotification(n.key) }
+                        }
+                    }
+                }
+            }
+            else -> NotifCards(list, showBody, maxH)
+        }
+    }
+}
+
 @Composable
 private fun NotifCard(n: LockNotif, showBody: Boolean, fmt: SimpleDateFormat, onDismiss: () -> Unit) {
     val off = remember { Animatable(0f) }
@@ -353,7 +421,7 @@ private fun NotifCard(n: LockNotif, showBody: Boolean, fmt: SimpleDateFormat, on
         Modifier.fillMaxWidth()
             .onSizeChanged { w = it.width.toFloat() }
             .pointerInput(n.key) {
-                detectHorizontalDragGestures(
+                androidx.compose.foundation.gestures.detectHorizontalDragGestures(
                     onDragEnd = {
                         scope.launch {
                             if (kotlin.math.abs(off.value) > w * .3f) {
@@ -426,8 +494,8 @@ private fun LockCover() {
     val bgGif = remember(ver) { lockBgGif(ctx).takeIf { it.exists() } }
     val bgVideo = remember(ver) { lockBgVideo(ctx).takeIf { it.exists() } }
     val fg = remember(ver) { lockFgFile(ctx).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() } }
-    var clockDx by remember { mutableFloatStateOf(sp.getFloat("clockDx", 0f)) }
-    var clockDy by remember { mutableFloatStateOf(sp.getFloat("clockDy", 0f)) }
+    var clockDx by remember { mutableFloatStateOf(sp.getFloat("clockDx", 0f).coerceIn(-160f, 160f)) }
+    var clockDy by remember { mutableFloatStateOf(sp.getFloat("clockDy", 0f).coerceIn(-80f, 450f)) }
     var clockZoom by remember { mutableFloatStateOf(sp.getFloat("clockZoom", 1f)) }
     var fgS by remember { mutableFloatStateOf(sp.getFloat("fgS", 1f)) }
     var fgDx by remember { mutableFloatStateOf(sp.getFloat("fgDx", 0f)) }
@@ -436,6 +504,7 @@ private fun LockCover() {
     var bgDx by remember { mutableFloatStateOf(sp.getFloat("bgDx", 0f)) }
     var bgDy by remember { mutableFloatStateOf(sp.getFloat("bgDy", 0f)) }
     var editing by remember { mutableStateOf(false) }
+    var notifMode by remember { mutableIntStateOf(1) } // 0 bersih, 1 tumpuk, 2 daftar
     var tab by remember { mutableStateOf("posisi") }
     var target by remember { mutableStateOf("jam") }
     fun saveLayout() {
@@ -608,9 +677,9 @@ private fun LockCover() {
                 else 1f - ((rv() - .5f) / .5f).coerceIn(0f, 1f)
             }
             // tahan lama = mode edit. Sebelumnya .clickable di belakang menelan sentuhan awal sehingga tahan lama tidak pernah terdeteksi
-            .pointerInput(Unit) { detectTapGestures(onTap = {}, onLongPress = { startEdit() }) },
+            .pointerInput(Unit) { androidx.compose.foundation.gestures.detectTapGestures(onTap = {}, onLongPress = { startEdit() }) },
     ) {
-        Box(
+        if (bgVideo != null || bgGif != null) Box(
             Modifier.fillMaxSize().graphicsLayer {
                 scaleX = bgS; scaleY = bgS
                 translationX = bgDx * density; translationY = bgDy * density
@@ -618,7 +687,15 @@ private fun LockCover() {
         ) {
             if (bgVideo != null) LockVideo(bgVideo, Modifier.fillMaxSize())
             else if (bgGif != null) LockGif(bgGif, Modifier.fillMaxSize())
-            else if (bg != null) Image(bg, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else if (bg != null) androidx.compose.foundation.Canvas(Modifier.fillMaxSize().clipToBounds()) {
+            val k = maxOf(size.width / bg.width, size.height / bg.height) * bgS
+            val w = bg.width * k
+            val h = bg.height * k
+            drawImage(
+                bg,
+                dstOffset = androidx.compose.ui.unit.IntOffset(((size.width - w) / 2 + bgDx * density).toInt(), ((size.height - h) / 2 + bgDy * density).toInt()),
+                dstSize = androidx.compose.ui.unit.IntSize(w.toInt(), h.toInt()),
+            )
         }
         Box(Modifier.fillMaxSize().background(tintBase))
         if (kind != "none") Box(Modifier.fillMaxSize().graphicsLayer { alpha = prog.value }.background(Color.Black.copy(.32f)))
@@ -638,7 +715,7 @@ private fun LockCover() {
                             translationX = clockDx * density; translationY = clockDy * density
                             scaleX = clockZoom; scaleY = clockZoom
                         },
-                    ) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate) }
+                    ) { androidx.compose.runtime.key(clockStyle) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate, notifMode == 2) } }
                 }
             }
             Image(
@@ -652,8 +729,8 @@ private fun LockCover() {
             )
         }
         Box(Modifier.fillMaxSize().padding(24.dp)) {
-            if (homeVisible && !editing) Column(
-                Modifier.fillMaxSize().graphicsLayer {
+            if (homeVisible) Column(
+                Modifier.fillMaxSize().padding(bottom = navPad + if (shortcuts) 64.dp else 0.dp).graphicsLayer {
                     translationY = -prog.value * size.height * .08f
                     if (kind != "none") alpha = (1f - prog.value * 1.5f).coerceIn(0f, 1f)
                 },
@@ -666,26 +743,28 @@ private fun LockCover() {
                         translationX = clockDx * density; translationY = clockDy * density
                         scaleX = clockZoom; scaleY = clockZoom
                     },
-                ) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate) }
-                if (charging && chargeCard && battLevel >= 0) ChargingCard(battLevel, battFull)
-                if (notifOn && lockNotifs.isNotEmpty()) {
-                    Spacer(Modifier.height(22.dp))
-                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) { NotifCards(lockNotifs, notifBody, maxHeight) }
-                    Spacer(Modifier.height(12.dp))
+                ) { androidx.compose.runtime.key(clockStyle) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate, notifMode == 2) } }
+                if (!editing && charging && chargeCard && battLevel >= 0) ChargingCard(battLevel, battFull)
+                if (!editing && notifOn && lockNotifs.isNotEmpty()) {
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds(), contentAlignment = Alignment.BottomCenter) {
+                        androidx.compose.runtime.key(clockStyle) { NotifStack(lockNotifs, notifBody, maxHeight, notifMode) { notifMode = it } }
+                    }
+                    Spacer(Modifier.height(8.dp))
                 } else Spacer(Modifier.weight(1f))
-                if (fpOk) {
-                    FingerHint(fpMsg, fpShake) { askFinger(ctx, useDevice) { attempt(true) } }
-                    Spacer(Modifier.height(10.dp))
+                if (!editing && fpOk) FingerHint(fpMsg, fpShake) { askFinger(ctx, useDevice) { attempt(true) } }
+            }
+            // tombol dijangkar sendiri di bawah: posisinya tidak ikut bergeser oleh jam, notifikasi, atau mode edit
+            if (homeVisible && !editing && shortcuts) Row(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = navPad)
+                    .graphicsLayer { if (kind != "none") alpha = (1f - prog.value * 1.5f).coerceIn(0f, 1f) },
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                GlassKey({ shortcut(Intent(Intent.ACTION_DIAL)) }, 54.dp) {
+                    Icon(HionoIcons.of("phone"), "Telepon", tint = Color.White, modifier = Modifier.size(24.dp))
                 }
-                if (shortcuts) Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    GlassKey({ shortcut(Intent(Intent.ACTION_DIAL)) }, 54.dp) {
-                        Icon(HionoIcons.of("phone"), "Telepon", tint = Color.White, modifier = Modifier.size(24.dp))
-                    }
-                    GlassKey({ shortcut(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)) }, 54.dp) {
-                        Icon(HionoIcons.of("camera"), "Kamera", tint = Color.White, modifier = Modifier.size(24.dp))
-                    }
+                GlassKey({ shortcut(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)) }, 54.dp) {
+                    Icon(HionoIcons.of("camera"), "Kamera", tint = Color.White, modifier = Modifier.size(24.dp))
                 }
-                Spacer(Modifier.height(navPad))
             }
             if (padVisible) Box(
                 Modifier.align(Alignment.Center).graphicsLayer {
@@ -713,17 +792,24 @@ private fun LockCover() {
             // satu jari memindah, dua jari mencubit untuk besar/kecil
             Box(
                 Modifier.fillMaxSize().pointerInput(target) {
-                    detectTransformGestures { _, pan, zoom, _ ->
+                    androidx.compose.foundation.gestures.detectTransformGestures { _, pan, zoom, _ ->
                         val d = density
                         when (target) {
-                            "jam" -> { clockDx += pan.x / d; clockDy += pan.y / d; clockZoom = (clockZoom * zoom).coerceIn(.4f, 3f) }
+                            "jam" -> { clockDx = (clockDx + pan.x / d).coerceIn(-160f, 160f); clockDy = (clockDy + pan.y / d).coerceIn(-80f, 450f); clockZoom = (clockZoom * zoom).coerceIn(.4f, 3f) }
                             "karakter" -> { fgDx += pan.x / d; fgDy += pan.y / d; fgS = (fgS * zoom).coerceIn(.3f, 4f) }
-                            else -> { bgDx += pan.x / d; bgDy += pan.y / d; bgS = (bgS * zoom).coerceIn(1f, 4f) }
+                            else -> {
+                                bgS = (bgS * zoom).coerceIn(1f, 4f)
+                                // batas geser = bagian gambar yang berada di luar layar (tanpa tepi hitam)
+                                val cover = bg?.let { maxOf(size.width.toFloat() / it.width, size.height.toFloat() / it.height) }
+                                val mx = (((bg?.let { it.width * cover!! } ?: size.width.toFloat()) * bgS - size.width) / 2f / d).coerceAtLeast(0f)
+                                val my = (((bg?.let { it.height * cover!! } ?: size.height.toFloat()) * bgS - size.height) / 2f / d).coerceAtLeast(0f)
+                                bgDx = (bgDx + pan.x / d).coerceIn(-mx, mx); bgDy = (bgDy + pan.y / d).coerceIn(-my, my)
+                            }
                         }
                     }
                 },
             )
-            GlassSheet(tab, { tab = it }, { saveLayout(); lockAllowOther = false; editing = false }) {
+            GlassSheet(tab, { tab = it; if (it == "latar") target = "latar" else if (it == "jam") target = "jam" }, { saveLayout(); lockAllowOther = false; editing = false }) {
                 when (tab) {
                     "posisi" -> {
                         GlassChips(
@@ -740,10 +826,11 @@ private fun LockCover() {
                         }
                     }
                     "jam" -> {
-                        GlassChips("Gaya jam", listOf("iOS kaca" to "ios", "Tipis" to "tipis", "Tebal" to "tebal"), clockStyle) { clockStyle = it; sp.edit().putString("clockStyle", it).apply() }
+                        GlassChips("Gaya jam", listOf("Tinggi" to "tinggi", "iOS kaca" to "ios", "Tipis" to "tipis", "Tebal" to "tebal"), clockStyle) { clockStyle = it; sp.edit().putString("clockStyle", it).apply() }
                         GlassChips("Warna jam", listOf("Putih" to "putih", "Kuning" to "kuning", "Biru" to "biru", "Pink" to "pink", "Hijau" to "hijau"), clockColorName) { clockColorName = it; sp.edit().putString("clockColor", it).apply() }
                         GlassChips("Posisi awal", listOf("Atas" to "atas", "Tengah" to "tengah"), clockPos) { clockPos = it; sp.edit().putString("clockPos", it).apply() }
                         GlassSlider("Ukuran jam", clockSize.toFloat(), 56f..120f, "$clockSize") { clockSize = it.toInt(); sp.edit().putInt("clockSize", clockSize).apply() }
+                        GlassAction("Tampilkan jam (reset posisi)") { clockDx = 0f; clockDy = 0f; clockZoom = 1f }
                         GlassSwitch("Jam 24 jam", h24) { h24 = it; sp.edit().putBoolean("h24", it).apply() }
                         GlassSwitch("Tampilkan tanggal", showDate) { showDate = it; sp.edit().putBoolean("showDate", it).apply() }
                     }
@@ -821,6 +908,7 @@ private fun BoxScope.GlassSheet(tab: String, onTab: (String) -> Unit, onDone: ()
             .clickable(remember { MutableInteractionSource() }, null) {}
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
+        Text("by devnsepele", color = Color.White.copy(.6f), fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
         Box(Modifier.align(Alignment.CenterHorizontally).size(38.dp, 5.dp).clip(CircleShape).background(Color.White.copy(.45f)))
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -932,7 +1020,7 @@ private fun ChargingCard(level: Int, full: Boolean) {
             edge.lineTo(x, 0f)
             var y = 0f
             while (y <= h) {
-                edge.lineTo(x + 5.dp.toPx() * kotlin.math.sin((y / h * 6.2831855f * 1.5f + phase).toDouble()).toFloat(), y)
+                edge.lineTo(x + 5.dp.toPx() * kotlin.math.sin(y / h * 6.2831855f * 1.5f + phase), y)
                 y += 4f
             }
             edge.lineTo(0f, h)

@@ -142,6 +142,8 @@ class LockA11yService : android.accessibilityservice.AccessibilityService() {
         if (bioBusy || n - lastHome < 350) return
         lastHome = n
         performGlobalAction(GLOBAL_ACTION_HOME)
+        // tahan-geser bisa membuka Recent Apps lagi setelah HOME pertama: periksa ulang
+        handler.postDelayed({ if (lockShown) checkWindows() }, 400)
     }
 
     private fun closeShade() {
