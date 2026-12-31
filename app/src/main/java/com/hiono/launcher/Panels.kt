@@ -483,6 +483,7 @@ private fun LockTutorialCard() {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LockCover() {
     val ctx = LocalContext.current
