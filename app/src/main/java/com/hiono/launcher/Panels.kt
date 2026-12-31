@@ -700,13 +700,13 @@ private fun LockCover() {
                     Text("Geser satu jari untuk memindahkan jam, cubit dua jari untuk mengubah ukurannya.", color = Color.White.copy(.8f), fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         GlassKey({ wallpaperPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }, 44.dp) {
-                            Icon(HionoIcons.of("image"), "Wallpaper", tint = Color.White, modifier = Modifier.size(20.dp))
+                            Icon(HionoIcons.of("display"), "Wallpaper", tint = Color.White, modifier = Modifier.size(20.dp))
                         }
                         GlassKey({
                             clockX = 0f; clockY = 0f; clockScale = 1f
                             sp.edit().remove("clockX").remove("clockY").remove("clockScale").apply()
                         }, 44.dp) {
-                            Icon(HionoIcons.of("refresh-ccw"), "Reset posisi", tint = Color.White, modifier = Modifier.size(20.dp))
+                            Icon(HionoIcons.of("resize"), "Reset posisi", tint = Color.White, modifier = Modifier.size(20.dp))
                         }
                         Spacer(Modifier.weight(1f))
                         GlassKey({
