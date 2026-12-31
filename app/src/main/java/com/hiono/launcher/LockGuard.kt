@@ -25,32 +25,44 @@ fun LockGuard() {
     val view = LocalView.current
     DisposableEffect(Unit) {
         val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        var blocker: View? = null
+        val blockers = mutableListOf<View>()
         if (Settings.canDrawOverlays(ctx)) runCatching {
             val r = ctx.resources
-            val id = r.getIdentifier("status_bar_height", "dimen", "android")
-            val h = (if (id > 0) r.getDimensionPixelSize(id) else (28 * r.displayMetrics.density).toInt()) +
-                (6 * r.displayMetrics.density).toInt()
             @Suppress("DEPRECATION")
             val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else WindowManager.LayoutParams.TYPE_PHONE
-            val lp = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT, h, type,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-                PixelFormat.TRANSPARENT,
-            ).apply { gravity = Gravity.TOP }
-            val v = View(ctx).apply { setOnTouchListener { _, _ -> true } }
-            wm.addView(v, lp)
-            blocker = v
+            val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+
+            fun addTouchBlocker(height: Int, gravity: Int) {
+                if (height <= 0) return
+                val v = View(ctx).apply { setOnTouchListener { _, _ -> true } }
+                val lp = WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.MATCH_PARENT, height, type, flags, PixelFormat.TRANSPARENT,
+                ).apply { this.gravity = gravity }
+                wm.addView(v, lp)
+                blockers.add(v)
+            }
+
+            val statusId = r.getIdentifier("status_bar_height", "dimen", "android")
+            val statusHeight = (if (statusId > 0) r.getDimensionPixelSize(statusId) else (28 * r.displayMetrics.density).toInt()) +
+                (6 * r.displayMetrics.density).toInt()
+            val navId = r.getIdentifier("navigation_bar_height", "dimen", "android")
+            // Tangkap tombol Recent Apps maupun area gestur bawah sebelum SystemUI memulai animasinya.
+            val navHeight = maxOf(
+                if (navId > 0) r.getDimensionPixelSize(navId) else 0,
+                (32 * r.displayMetrics.density).toInt(),
+            ) + (8 * r.displayMetrics.density).toInt()
+            addTouchBlocker(statusHeight, Gravity.TOP)
+            addTouchBlocker(navHeight, Gravity.BOTTOM)
         }
         val focus = ViewTreeObserver.OnWindowFocusChangeListener { has -> if (!has) collapsePanels(ctx) }
         view.viewTreeObserver.addOnWindowFocusChangeListener(focus)
         onDispose {
             runCatching { view.viewTreeObserver.removeOnWindowFocusChangeListener(focus) }
-            blocker?.let { runCatching { wm.removeView(it) } }
+            blockers.forEach { v -> runCatching { wm.removeView(v) } }
         }
     }
 }
@@ -100,16 +112,16 @@ class LockA11yService : android.accessibilityservice.AccessibilityService() {
         val pkg = e.packageName?.toString() ?: return
         if (pkg == packageName) return
         val cls = e.className?.toString()?.lowercase().orEmpty()
+        val isRecentUi = cls.contains("recents") || cls.contains("overview") || cls.contains("recentapps")
+        // Jangan ikut debounce event Recent Apps: respons pertama harus langsung dikirim.
+        if (isRecentUi) {
+            home()
+            return
+        }
         val now = android.os.SystemClock.uptimeMillis()
         if (now - last < 180) return
         last = now
         if (pkg.contains("systemui")) {
-            // Recent Apps/Overview yang dihosting SystemUI: kembali ke Hiono.
-            // Event windows-changed membantu menangkap beberapa ROM Android 9+.
-            if (cls.contains("recents") || cls.contains("overview") || cls.contains("recentapps")) {
-                home()
-                return
-            }
             // Hanya tutup jendela panel yang benar-benar terkait shade/Quick Settings.
             // Event SystemUI lain (mis. animasi navigasi) jangan ditanggapi agar tidak berkedip.
             val isShade = cls.contains("notificationpanel") || cls.contains("notificationshade") ||
