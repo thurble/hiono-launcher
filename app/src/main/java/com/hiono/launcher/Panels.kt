@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.core.spring
@@ -31,9 +32,14 @@ import android.widget.ImageView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -282,6 +288,48 @@ private fun lockColor(name: String?): Color = Color(
 )
 
 @Composable
+private fun LockAtmosphere(style: String) {
+    if (style == "off") return
+    val transition = rememberInfiniteTransition(label = "lockAtmosphere")
+    val phase by transition.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(4200), repeatMode = RepeatMode.Restart),
+        label = "phase",
+    )
+    Canvas(Modifier.fillMaxSize()) {
+        when (style) {
+            "water" -> {
+                val center = Offset(size.width * .5f, size.height * .62f)
+                for (i in 0..3) {
+                    val p = (phase + i * .25f) % 1f
+                    drawCircle(
+                        color = Color.White.copy(alpha = (1f - p) * .20f),
+                        radius = size.width * (.08f + p * .72f),
+                        center = center,
+                        style = Stroke(width = 1.5.dp.toPx()),
+                    )
+                }
+            }
+            "cloud" -> {
+                val y = size.height * .24f
+                for (i in 0..4) {
+                    val x = ((phase * .28f + i * .23f) % 1.35f - .15f) * size.width
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            listOf(Color.White.copy(.13f), Color.White.copy(.035f), Color.Transparent),
+                            center = Offset(x, y + (i % 2) * 38.dp.toPx()),
+                            radius = 115.dp.toPx(),
+                        ),
+                        radius = 115.dp.toPx(),
+                        center = Offset(x, y + (i % 2) * 38.dp.toPx()),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun LockClock(now: Date, pattern: String, size: Int, style: String, color: Color, showDate: Boolean) {
     val id = Locale("id", "ID")
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -405,9 +453,29 @@ private fun LockCover() {
     val pinLen = remember { sp.getInt("pinLenSaved", 4) }
     val pinSys = remember { sp.getBoolean("pinSys", false) && kind != "none" }
     val bioOn = remember { fingerKind || (sp.getBoolean("bio", false) && kind != "none" && bioOk) }
-    val bg = remember { lockBgFile(ctx).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() } }
-    val bgGif = remember { lockBgGif(ctx).takeIf { it.exists() } }
-    val bgVideo = remember { lockBgVideo(ctx).takeIf { it.exists() } }
+    var bgVersion by remember { mutableIntStateOf(0) }
+    val bg = remember(bgVersion) { lockBgFile(ctx).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() } }
+    val bgGif = remember(bgVersion) { lockBgGif(ctx).takeIf { it.exists() } }
+    val bgVideo = remember(bgVersion) { lockBgVideo(ctx).takeIf { it.exists() } }
+    var editing by remember { mutableStateOf(false) }
+    var clockX by remember { mutableFloatStateOf(sp.getFloat("clockX", 0f)) }
+    var clockY by remember { mutableFloatStateOf(sp.getFloat("clockY", 0f)) }
+    var clockScale by remember { mutableFloatStateOf(sp.getFloat("clockScale", 1f)) }
+    var motion by remember { mutableStateOf(sp.getString("lockMotion", "water") ?: "water") }
+    val density = LocalDensity.current
+    val editScope = rememberCoroutineScope()
+    val wallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) editScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val type = ctx.contentResolver.getType(uri).orEmpty()
+            lockBgFile(ctx).delete(); lockBgGif(ctx).delete(); lockBgVideo(ctx).delete()
+            when {
+                type.startsWith("video/") -> copyUriTo(ctx, uri, lockBgVideo(ctx))
+                type == "image/gif" -> copyUriTo(ctx, uri, lockBgGif(ctx))
+                else -> savePhotoJpeg(ctx, uri, lockBgFile(ctx), 1600)
+            }
+            withContext(kotlinx.coroutines.Dispatchers.Main) { bgVersion++ }
+        }
+    }
     val fg = remember { lockFgFile(ctx).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() } }
     val fgScale = remember { sp.getInt("fgScale", 100) / 100f }
     val fgY = remember { sp.getInt("fgY", 0) }
@@ -489,7 +557,8 @@ private fun LockCover() {
     }
     Box(
         Modifier.fillMaxSize()
-            .pointerInput(Unit) {
+            .pointerInput(editing) {
+                if (editing) return@pointerInput
                 var dy = 0f
                 detectVerticalDragGestures(
                     onDragStart = { dy = 0f },
@@ -515,12 +584,18 @@ private fun LockCover() {
             .graphicsLayer {
                 alpha = fade.value * (if (kind == "none") 1f - prog.value else 1f)
             }
-            .clickable(remember { MutableInteractionSource() }, null) {},
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+                onLongClick = { editing = true },
+            ),
     ) {
         if (bgVideo != null) LockVideo(bgVideo, Modifier.fillMaxSize())
         else if (bgGif != null) LockGif(bgGif, Modifier.fillMaxSize())
         else if (bg != null) Image(bg, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         Box(Modifier.fillMaxSize().background(tintBase))
+        LockAtmosphere(motion)
         if (kind != "none") Box(Modifier.fillMaxSize().graphicsLayer { alpha = prog.value }.background(Color.Black.copy(.32f)))
         // jam di belakang karakter: lapisan jam tersendiri, lalu karakter menutupinya
         if (fg != null) {
@@ -533,7 +608,11 @@ private fun LockCover() {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (clockPos == "tengah") Spacer(Modifier.weight(.45f)) else Spacer(Modifier.height(64.dp))
-                    Box { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate) }
+                    Box(Modifier.graphicsLayer {
+                        translationX = clockX * density
+                        translationY = clockY * density
+                        scaleX = clockScale; scaleY = clockScale
+                    }) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate) }
                 }
             }
             Image(
@@ -555,7 +634,12 @@ private fun LockCover() {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (clockPos == "tengah") Spacer(Modifier.weight(.45f)) else Spacer(Modifier.height(64.dp))
-                Box(Modifier.graphicsLayer { alpha = if (fg != null) 0f else 1f }) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate) }
+                Box(Modifier.graphicsLayer {
+                    alpha = if (fg != null) 0f else 1f
+                    translationX = clockX * density
+                    translationY = clockY * density
+                    scaleX = clockScale; scaleY = clockScale
+                }) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate) }
                 if (notifOn && lockNotifs.isNotEmpty()) {
                     Spacer(Modifier.height(22.dp))
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) { NotifCards(lockNotifs, notifBody, maxHeight) }
@@ -590,6 +674,60 @@ private fun LockCover() {
             if (padVisible && pad && bioOn && !fingerKind && remaining == 0L) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)) {
                 GlassKey({ askFinger(ctx) { attempt(true) } }, 58.dp) {
                     Icon(HionoIcons.of("finger"), "Sidik jari", tint = Color.White, modifier = Modifier.size(28.dp))
+                }
+            }
+        }
+        if (editing) {
+            Box(
+                Modifier.fillMaxSize().pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        clockX = (clockX + pan.x / density).coerceIn(-180f, 180f)
+                        clockY = (clockY + pan.y / density).coerceIn(-420f, 420f)
+                        clockScale = (clockScale * zoom).coerceIn(.55f, 1.8f)
+                    }
+                },
+            ) {
+                Column(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 24.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Color.Black.copy(.78f))
+                        .border(1.dp, Color.White.copy(.25f), RoundedCornerShape(24.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text("Atur layar kunci", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Geser satu jari untuk memindahkan jam, cubit dua jari untuk mengubah ukurannya.", color = Color.White.copy(.8f), fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlassKey({ wallpaperPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }, 44.dp) {
+                            Icon(HionoIcons.of("image"), "Wallpaper", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                        GlassKey({
+                            clockX = 0f; clockY = 0f; clockScale = 1f
+                            sp.edit().remove("clockX").remove("clockY").remove("clockScale").apply()
+                        }, 44.dp) {
+                            Icon(HionoIcons.of("refresh-ccw"), "Reset posisi", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                        Spacer(Modifier.weight(1f))
+                        GlassKey({
+                            sp.edit().putFloat("clockX", clockX).putFloat("clockY", clockY)
+                                .putFloat("clockScale", clockScale).putString("lockMotion", motion).apply()
+                            editing = false
+                        }, 44.dp) {
+                            Icon(HionoIcons.of("check"), "Simpan", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("water" to "Gelombang", "cloud" to "Awan", "off" to "Mati").forEach { (key, label) ->
+                            Box(
+                                Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                                    .background(if (motion == key) Color.White.copy(.28f) else Color.White.copy(.10f))
+                                    .clickable { motion = key }
+                                    .padding(vertical = 9.dp),
+                                contentAlignment = Alignment.Center,
+                            ) { Text(label, color = Color.White, fontSize = 12.sp) }
+                        }
+                    }
                 }
             }
         }
