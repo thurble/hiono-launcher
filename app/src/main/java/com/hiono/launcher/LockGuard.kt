@@ -75,6 +75,8 @@ class LockA11yService : android.accessibilityservice.AccessibilityService() {
 
     private var last = 0L
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var topGuard: android.view.View? = null
+    private var bottomGuard: android.view.View? = null
     private val homePkgs: Set<String> by lazy {
         runCatching {
             packageManager.queryIntentActivities(
@@ -84,9 +86,50 @@ class LockA11yService : android.accessibilityservice.AccessibilityService() {
         }.getOrDefault(emptySet())
     }
 
-    override fun onServiceConnected() { instance = this }
+    override fun onServiceConnected() { instance = this; if (lockShown) guard(true) }
 
-    override fun onUnbind(intent: android.content.Intent?): Boolean { instance = null; return super.onUnbind(intent) }
+    override fun onUnbind(intent: android.content.Intent?): Boolean { guard(false); instance = null; return super.onUnbind(intent) }
+
+    /**
+     * Lapisan sentuh tak terlihat (TYPE_ACCESSIBILITY_OVERLAY, di atas bilah status) yang menelan geseran ke bawah
+     * dari tepi atas, dan menutup tombol navigasi 3 tombol (Recent Apps/Back/Home) bila ada.
+     */
+    fun guard(on: Boolean) {
+        handler.post {
+            val wm = getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager
+            if (!on) {
+                topGuard?.let { runCatching { wm.removeView(it) } }
+                bottomGuard?.let { runCatching { wm.removeView(it) } }
+                topGuard = null; bottomGuard = null
+                return@post
+            }
+            if (topGuard != null) return@post
+            runCatching {
+                val r = resources
+                val dp = r.displayMetrics.density
+                fun dim(n: String) = r.getIdentifier(n, "dimen", "android").let { if (it > 0) r.getDimensionPixelSize(it) else 0 }
+                fun lp(h: Int, g: Int) = android.view.WindowManager.LayoutParams(
+                    android.view.WindowManager.LayoutParams.MATCH_PARENT, h,
+                    android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                        android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                        android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    android.graphics.PixelFormat.TRANSLUCENT,
+                ).apply { gravity = g }
+                val top = (dim("status_bar_height").takeIf { it > 0 } ?: (28 * dp).toInt()) + (10 * dp).toInt()
+                val v = android.view.View(this).apply { setOnTouchListener { _, _ -> true } }
+                wm.addView(v, lp(top, android.view.Gravity.TOP))
+                topGuard = v
+                val nav = dim("navigation_bar_height")
+                if (nav > 0 && threeButtonNav(this)) {
+                    val b = android.view.View(this).apply { setOnTouchListener { _, _ -> true } }
+                    wm.addView(b, lp(nav, android.view.Gravity.BOTTOM))
+                    bottomGuard = b
+                }
+            }
+        }
+    }
 
     private fun home() { if (!bioBusy) performGlobalAction(GLOBAL_ACTION_HOME) }
 
@@ -119,6 +162,12 @@ class LockA11yService : android.accessibilityservice.AccessibilityService() {
     override fun onInterrupt() {}
 }
 
+/** true bila HP memakai navigasi 3 tombol (bukan gestur). */
+fun threeButtonNav(ctx: Context): Boolean = runCatching {
+    val id = ctx.resources.getIdentifier("config_navBarInteractionMode", "integer", "android")
+    id <= 0 || ctx.resources.getInteger(id) != 2
+}.getOrDefault(false)
+
 /**
  * Layanan latar (dengan notifikasi kecil) yang menjaga proses Hiono tetap hidup walau recents dibersihkan,
  * sehingga pemantau layar mati tetap bisa mengunci dan menahan bilah notifikasi.
@@ -147,46 +196,6 @@ class LockKeepService : android.app.Service() {
         }
         LockWatcher.start(application)
         return START_STICKY
-    }
-}
-
-class HionoAdmin : android.app.admin.DeviceAdminReceiver()
-
-/**
- * Blokir penuh bilah status (panel notifikasi/kontrol cepat) dan Recent Apps. Hanya mungkin bila Hiono dijadikan
- * pemilik perangkat lewat adb; selain itu semua fungsi di sini tidak berbuat apa-apa.
- */
-@Suppress("DEPRECATION")
-object OwnerLock {
-    private fun dpm(c: Context) = c.getSystemService(Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager
-    private fun admin(c: Context) = android.content.ComponentName(c, HionoAdmin::class.java)
-
-    fun isOwner(c: Context): Boolean = runCatching { dpm(c).isDeviceOwnerApp(c.packageName) }.getOrDefault(false)
-
-    fun bar(c: Context, off: Boolean) {
-        if (isOwner(c)) runCatching { dpm(c).setStatusBarDisabled(admin(c), off) }
-    }
-
-    fun enter(a: android.app.Activity) {
-        if (!isOwner(a)) return
-        runCatching {
-            val d = dpm(a)
-            val ad = admin(a)
-            d.setLockTaskPackages(ad, arrayOf(a.packageName))
-            if (Build.VERSION.SDK_INT >= 28) d.setLockTaskFeatures(ad, android.app.admin.DevicePolicyManager.LOCK_TASK_FEATURE_NONE)
-            d.setStatusBarDisabled(ad, true)
-            a.startLockTask()
-        }
-    }
-
-    fun leave(a: android.app.Activity) {
-        if (!isOwner(a)) return
-        runCatching { a.stopLockTask() }
-        bar(a, false)
-    }
-
-    fun release(c: Context) {
-        runCatching { bar(c, false); dpm(c).clearDeviceOwnerApp(c.packageName) }
     }
 }
 

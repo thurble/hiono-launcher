@@ -161,7 +161,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         HionoCrashLog.install(this)
         syncKeepService(this)
-        if (!lockShown) OwnerLock.bar(this, false)
         inspectPreviousExit()
         val clear = android.graphics.Color.TRANSPARENT
         enableEdgeToEdge(SystemBarStyle.dark(clear), SystemBarStyle.dark(clear))
