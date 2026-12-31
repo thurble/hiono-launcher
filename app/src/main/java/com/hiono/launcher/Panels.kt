@@ -1110,7 +1110,7 @@ fun LockSettings() {
             style = it; sp.edit().putString("style", it).apply()
         }
         Text("Tekan lama area kosong pada layar kunci untuk mengganti wallpaper, menggeser jam, dan mengubah ukurannya dengan dua jari.", color = gray, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-remove settings character section        ChipsRow("Gaya jam", listOf("iOS kaca" to "ios", "Tipis" to "tipis", "Tebal" to "tebal"), clockStyle) {
+        ChipsRow("Gaya jam", listOf("iOS kaca" to "ios", "Tipis" to "tipis", "Tebal" to "tebal"), clockStyle) {
             clockStyle = it; sp.edit().putString("clockStyle", it).apply()
         }
         ChipsRow("Warna jam", listOf("Putih" to "putih", "Kuning" to "kuning", "Biru" to "biru", "Pink" to "pink", "Hijau" to "hijau"), clockColor) {
