@@ -141,22 +141,30 @@ object LockWatcher {
             override fun onReceive(c: Context?, i: Intent?) {
                 val sp = prefsLock(app)
                 handler.removeCallbacksAndMessages(null)
-                if (i?.action == Intent.ACTION_SCREEN_ON) {
-                    if (kg.isKeyguardLocked) { lockShown = false; OwnerLock.bar(app, false); return }
-                    // beri waktu activity naik sendiri; bila belum, paksa lewat beberapa jalur
-                    if (lockShown) handler.postDelayed({ ensureFront(app, 1) }, 600)
-                    return
+                when (i?.action) {
+                    Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                        if (!sp.getBoolean("lock", true)) return
+                        // Mulai ulang sesi kunci saat layar bangun, termasuk setelah game/aplikasi.
+                        lockEpoch++
+                        lockAllowOther = false
+                        lockShown = true
+                        OwnerLock.bar(app, true)
+                        handler.postDelayed({ launchFront(app); ensureFront(app, 1) }, 320)
+                        return
+                    }
+                    Intent.ACTION_SCREEN_OFF -> {
+                        lockEpoch++
+                        lockAllowOther = false
+                        lockShown = sp.getBoolean("lock", true)
+                        if (lockShown) OwnerLock.bar(app, true)
+                        if (lockShown) { launchFront(app); handler.postDelayed({ ensureFront(app, 1) }, 900) }
+                    }
                 }
-                lockEpoch++
-                lockAllowOther = false
-                lockShown = sp.getBoolean("lock", true)
-                if (lockShown) OwnerLock.bar(app, true)
-                if (lockShown) { launchFront(app); handler.postDelayed({ ensureFront(app, 1) }, 900) }
             }
         }
         androidx.core.content.ContextCompat.registerReceiver(
             app, r,
-            IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON) },
+            IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) },
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
         )
     }
