@@ -110,10 +110,16 @@ class LockA11yService : android.accessibilityservice.AccessibilityService() {
                 home()
                 return
             }
-            // Panel notifikasi / kontrol cepat: tutup, lalu ulangi karena animasi membuka butuh waktu
-            closeShade()
-            handler.postDelayed({ if (lockShown) closeShade() }, 180)
-            handler.postDelayed({ if (lockShown) closeShade() }, 420)
+            // Hanya tutup jendela panel yang benar-benar terkait shade/Quick Settings.
+            // Event SystemUI lain (mis. animasi navigasi) jangan ditanggapi agar tidak berkedip.
+            val isShade = cls.contains("notificationpanel") || cls.contains("notificationshade") ||
+                cls.contains("quicksettings") || cls.contains("qspanel") || cls.contains("qscontainer") ||
+                cls.contains("shade")
+            if (isShade) {
+                closeShade()
+                handler.postDelayed({ if (lockShown) closeShade() }, 220)
+                return
+            }
             return
         }
         // Recent Apps yang dihosting launcher bawaan HP
