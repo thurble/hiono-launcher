@@ -5,6 +5,7 @@ plugins {
 val hionoStorePassword = providers.environmentVariable("HIONO_STORE_PASSWORD").orNull
 val hionoKeyAlias = providers.environmentVariable("HIONO_KEY_ALIAS").orNull
 val hionoKeyPassword = providers.environmentVariable("HIONO_KEY_PASSWORD").orNull
+// Signing values are supplied by GitHub Actions secrets or the local build environment.
 val hasHionoSigning = listOf(hionoStorePassword, hionoKeyAlias, hionoKeyPassword).all { !it.isNullOrBlank() }
 
 android {
