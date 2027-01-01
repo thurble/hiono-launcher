@@ -407,7 +407,7 @@ private fun TallDigits(text: String, color: Color, height: Dp, look: ClockLook) 
         }
     }
     val outlineColor = look.outlineColor ?: color
-    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(height).padding(top = 8.dp)) {
+    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().requiredHeight(height).padding(top = 8.dp)) {
         val r = android.graphics.Rect()
         paint.getTextBounds(text, 0, text.length, r)
         if (r.width() <= 0 || r.height() <= 0) return@Canvas
@@ -867,7 +867,7 @@ private fun LockCover() {
                             translationX = clockDx * density; translationY = clockDy * density
                             scaleX = clockZoom; scaleY = clockZoom
                         },
-                    ) { androidx.compose.runtime.key(clockStyle) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate, notifOn && lockNotifs.isNotEmpty(), look) } }
+                    ) { androidx.compose.runtime.key(clockStyle) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate, false, look) } }
                 }
             }
             // digambar sebesar aslinya (tanpa dipotong batas layar) agar tidak terpotong saat diperbesar atau digeser
@@ -905,7 +905,7 @@ private fun LockCover() {
                             translationX = clockDx * density; translationY = clockDy * density
                             scaleX = clockZoom; scaleY = clockZoom
                         },
-                    ) { androidx.compose.runtime.key(clockStyle) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate, notifOn && lockNotifs.isNotEmpty(), look) } }
+                    ) { androidx.compose.runtime.key(clockStyle) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate, false, look) } }
                 }
                 if (!editing && charging && chargeCard && battLevel >= 0) ChargingCard(battLevel, battFull)
                 if (!editing && notifOn && lockNotifs.isNotEmpty()) {
