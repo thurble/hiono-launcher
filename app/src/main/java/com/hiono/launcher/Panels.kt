@@ -2,16 +2,6 @@ package com.hiono.launcher
 
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculatePan
-import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.style.TextOverflow
@@ -22,6 +12,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.Dp
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -30,13 +21,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import android.content.*
@@ -56,7 +43,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -309,7 +295,7 @@ private fun lockColor(name: String?): Color = Color(
 )
 
 @Composable
-private fun LockClock(now: Date, pattern: String, size: Int, style: String, color: Color, showDate: Boolean, custom: String = "") {
+private fun LockClock(now: Date, pattern: String, size: Int, style: String, color: Color, showDate: Boolean, custom: String = "", screenHdp: Float = 800f) {
     val id = Locale("id", "ID")
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         if (showDate) Text(
@@ -317,8 +303,7 @@ private fun LockClock(now: Date, pattern: String, size: Int, style: String, colo
             fontSize = 19.sp, fontWeight = FontWeight.Medium,
         )
         if (style == "tinggi") {
-            val screenH = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
-            val h = minOf(size * 4, screenH * 36 / 100).dp
+            val h = minOf(size * 4f, screenHdp * .36f).dp
             TallDigits(SimpleDateFormat(pattern, id).format(now), color, h)
             if (custom.isNotBlank()) Text(custom, color = color.copy(.9f), fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
             return@Column
@@ -673,6 +658,7 @@ private fun LockCover() {
     val notifOn = sp.getBoolean("notif", true) && notifAccessOn(ctx)
     val notifBody = sp.getBoolean("notifBody", false)
     val pattern = if (h24) "HH:mm" else "h:mm"
+    val screenHdp = remember { ctx.resources.displayMetrics.let { it.heightPixels / it.density } }
     val navPad = remember { if (a11yOn(ctx) && threeButtonNav(ctx)) 52.dp else 8.dp }
     val tintBase = when (style) {
         "gelap" -> Color.Black.copy(.82f)
@@ -747,13 +733,13 @@ private fun LockCover() {
                     },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (clockPos == "tengah") Spacer(Modifier.weight(.45f)) else Spacer(Modifier.height(64.dp))
+                    if (clockPos == "tengah") Spacer(Modifier.height((screenHdp * .2f).dp)) else Spacer(Modifier.height(64.dp))
                     Box(
                         Modifier.graphicsLayer {
                             translationX = clockDx * density; translationY = clockDy * density
                             scaleX = clockZoom; scaleY = clockZoom
                         },
-                    ) { androidx.compose.runtime.key(clockStyle) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate, clockText) } }
+                    ) { androidx.compose.runtime.key(clockStyle) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate, clockText, screenHdp) } }
                 }
             }
             androidx.compose.foundation.Canvas(
@@ -779,14 +765,14 @@ private fun LockCover() {
                 },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (clockPos == "tengah") Spacer(Modifier.weight(.45f)) else Spacer(Modifier.height(64.dp))
+                if (clockPos == "tengah") Spacer(Modifier.height((screenHdp * .2f).dp)) else Spacer(Modifier.height(64.dp))
                 Box(
                     Modifier.onSizeChanged { clockH = it.height }.graphicsLayer {
                         alpha = if (fg != null) 0f else 1f
                         translationX = clockDx * density; translationY = clockDy * density
                         scaleX = clockZoom; scaleY = clockZoom
                     },
-                ) { androidx.compose.runtime.key(clockStyle) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate, clockText) } }
+                ) { androidx.compose.runtime.key(clockStyle) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate, clockText, screenHdp) } }
                 // graphicsLayer tidak mengubah layout, jadi pergeseran/zoom jam diberi ruang di sini
                 Spacer(Modifier.height((clockDy + clockH * (clockZoom - 1f) / 2f / LocalContext.current.resources.displayMetrics.density).coerceIn(0f, 180f).dp))
                 if (charging && chargeCard && battLevel >= 0) ChargingCard(battLevel, battFull)
@@ -802,7 +788,7 @@ private fun LockCover() {
             // tombol dijangkar sendiri di bawah: posisinya tidak ikut bergeser oleh jam, notifikasi, atau mode edit
             if (homeVisible && shortcuts) Row(
                 Modifier.align(Alignment.TopCenter)
-                    .offset { androidx.compose.ui.unit.IntOffset(0, fullH - (54.dp + navPad).roundToPx()) }
+                    .offset { androidx.compose.ui.unit.IntOffset(0, (screenHdp * density).toInt() - (48.dp + 54.dp + navPad).roundToPx()) }
                     .fillMaxWidth().height(54.dp).padding(horizontal = 10.dp)
                     .graphicsLayer { alpha = editFade * if (kind != "none") (1f - prog.value * 1.5f).coerceIn(0f, 1f) else 1f },
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -839,7 +825,7 @@ private fun LockCover() {
         LaunchedEffect(clockDx, clockDy, clockZoom, fgS, fgDx, fgDy, bgS, bgDx, bgDy) {
             kotlinx.coroutines.delay(250); saveLayout()
         }
-        LaunchedEffect(editing) { if (!editing) bars?.hide(all) }
+        LaunchedEffect(editing, lockNotifs.size) { if (!editing) bars?.hide(all) }
         if (editing) {
             // satu jari memindah, dua jari mencubit untuk besar/kecil
             Box(
