@@ -81,7 +81,7 @@ private val Palette = listOf(
 fun SettingsScreen(
     visible: Boolean, cfg: Cfg, tick: Int, popupDark: Boolean, onPopupDark: (Boolean) -> Unit,
     onCfg: (Cfg) -> Unit, onBgPicked: () -> Unit, onClearBg: () -> Unit,
-    onResetOrder: () -> Unit, onResetDock: () -> Unit,
+    onResetDock: () -> Unit,
     hidden: List<AppInfo>, onUnhide: (AppInfo) -> Unit, onFontPicked: () -> Unit, onClearFont: () -> Unit,
     onClose: () -> Unit, widgets: WidgetController? = null,
 ) {

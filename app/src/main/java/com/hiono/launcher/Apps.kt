@@ -120,7 +120,7 @@ fun loadApps(ctx: Context): List<AppInfo> {
     return pm.queryIntentActivities(q, 0)
         .filter { it.activityInfo.packageName != ctx.packageName }
         .map { AppInfo(it.loadLabel(pm).toString(), it.activityInfo.packageName, it.activityInfo.name) }
-
+        .sortedBy { it.label.lowercase() }
 }
 
 /** Buka aplikasi dengan animasi zoom dari ikon (ala iOS). */
