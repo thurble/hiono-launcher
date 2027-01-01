@@ -408,10 +408,20 @@ private fun NotifStack(list: List<LockNotif>, showBody: Boolean, maxH: Dp, mode:
                 )
                 val n = list.first()
                 Box(Modifier.padding(bottom = (8 * minOf(list.size - 1, 2)).dp)) {
-                    androidx.compose.runtime.key(n.key) {
-                        NotifCard(n, showBody, fmt) {
-                            lockNotifs = lockNotifs.filter { it.key != n.key }
-                            runCatching { notifService?.cancelNotification(n.key) }
+                    // kartu di belakang naik ke depan dengan halus setelah kartu teratas dihapus
+                    androidx.compose.animation.AnimatedContent(
+                        n, contentKey = { it.key }, contentAlignment = Alignment.BottomCenter, label = "teratas",
+                        transitionSpec = {
+                            (androidx.compose.animation.fadeIn(tween(260)) +
+                                androidx.compose.animation.scaleIn(tween(320, easing = FastOutSlowInEasing), initialScale = .9f) +
+                                androidx.compose.animation.slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 6 })
+                                .togetherWith(androidx.compose.animation.fadeOut(tween(120)))
+                                .using(androidx.compose.animation.SizeTransform(clip = false))
+                        },
+                    ) { top ->
+                        NotifCard(top, showBody, fmt) {
+                            lockNotifs = lockNotifs.filter { it.key != top.key }
+                            runCatching { notifService?.cancelNotification(top.key) }
                         }
                     }
                 }
@@ -766,6 +776,7 @@ private fun LockCover() {
                 // graphicsLayer tidak mengubah layout, jadi pergeseran/zoom jam diberi ruang di sini
                 Spacer(Modifier.height((clockDy + clockH * (clockZoom - 1f) / 2f / LocalContext.current.resources.displayMetrics.density).coerceIn(0f, 180f).dp))
                 if (charging && chargeCard && battLevel >= 0) ChargingCard(battLevel, battFull)
+                if (notifOn) MediaCard(Modifier.graphicsLayer { alpha = editFade })
                 if (notifOn && lockNotifs.isNotEmpty()) {
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().graphicsLayer { alpha = editFade }, contentAlignment = Alignment.BottomCenter) {
                         androidx.compose.runtime.key(clockStyle) { NotifStack(lockNotifs, notifBody && maxHeight > 270.dp, maxHeight, notifMode) { notifMode = it } }
