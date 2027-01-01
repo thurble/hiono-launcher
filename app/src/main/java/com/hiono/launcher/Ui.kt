@@ -294,7 +294,7 @@ fun HionoApp(
     val ordered = remember(visible, folders, inFolder, order) {
         val idx = order.withIndex().associate { it.value to it.index }
         val all = visible.filter { it.key !in inFolder } + folders.map { it.asApp() }
-        all.sortedWith(compareBy<AppInfo>({ idx[it.key] ?: Int.MAX_VALUE }, { it.label.lowercase() }))
+        all.sortedBy { idx[it.key] ?: Int.MAX_VALUE }
     }
     val dock = remember(visible, dockKeys, cfg.dockMax) {
         (dockKeys ?: defaultDock(ctx, visible)).mapNotNull { k -> byKey[k] }.take(cfg.dockMax)
@@ -376,6 +376,9 @@ fun HionoApp(
             } else f
         }
         saveFolders(l)
+        val nextOrder = order.filterNot { it == key } + key
+        order = nextOrder
+        prefs.setOrder(nextOrder)
         if (openFolder != null && l.none { it.id == openFolder }) openFolder = null
     }
     fun deleteFolder(id: String) {
@@ -505,6 +508,7 @@ fun HionoApp(
                     f, folderApps[f.id].orEmpty(), { n -> saveFolders(folders.map { if (it.id == fid) it.copy(name = n) else it }) },
                     { a -> launchApp(ctx, a, LaunchOrigin.take()); openFolder = null },
                     { menuApp = it }, { openFolder = null },
+                    { a -> leaveFolder(a.key); openFolder = null },
                 )
                 }
             }
@@ -1262,6 +1266,7 @@ fun AppIcon(
     app: AppInfo, size: Dp, label: Boolean, onClick: () -> Unit, onLong: () -> Unit,
     modifier: Modifier = Modifier, bounds: MutableMap<String, Rect>? = null, hidden: Boolean = false,
     onDragStart: ((Offset) -> Unit)? = null, badge: (() -> Unit)? = null,
+    onDragMove: ((Offset) -> Unit)? = null, onDragEnd: ((Offset) -> Unit)? = null,
 ) {
     val ctx = LocalContext.current.applicationContext
     val folder = app.isFolder
@@ -1284,6 +1289,8 @@ fun AppIcon(
     val tap by rememberUpdatedState(onClick)
     val hold by rememberUpdatedState(onLong)
     val drag by rememberUpdatedState(onDragStart)
+    val dragMove by rememberUpdatedState(onDragMove)
+    val dragEnd by rememberUpdatedState(onDragEnd)
     val rectRef = remember { arrayOfNulls<Rect>(1) }
     val enter = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(enterTick) {
@@ -1327,11 +1334,23 @@ fun AppIcon(
                         } else if (elapsed >= limit - 30) {
                             pressed = false
                             val d = drag
-                            if (d != null) d((bounds?.get(app.key)?.topLeft ?: Offset.Zero) + down.position)
-                            else hold()
-                            while (true) {
-                                val e = awaitPointerEvent()
-                                if (e.changes.all { !it.pressed || it.isConsumed }) break
+                            if (d != null) {
+                                d((rectRef[0]?.topLeft ?: bounds?.get(app.key)?.topLeft ?: Offset.Zero) + down.position)
+                                while (true) {
+                                    val e = awaitPointerEvent()
+                                    val ch = e.changes.firstOrNull { it.id == down.id } ?: break
+                                    val pos = (rectRef[0]?.topLeft ?: bounds?.get(app.key)?.topLeft ?: Offset.Zero) + ch.position
+                                    if (ch.pressed) dragMove?.invoke(pos) else {
+                                        dragEnd?.invoke(pos)
+                                        break
+                                    }
+                                }
+                            } else {
+                                hold()
+                                while (true) {
+                                    val e = awaitPointerEvent()
+                                    if (e.changes.all { !it.pressed || it.isConsumed }) break
+                                }
                             }
                         }
                     } finally {
@@ -1487,17 +1506,22 @@ fun AddMenu(onWidget: () -> Unit, onFolder: () -> Unit, onClose: () -> Unit) {
 fun FolderView(
     folder: Folder, apps: List<AppInfo>, onRename: (String) -> Unit,
     onLaunch: (AppInfo) -> Unit, onLong: (AppInfo) -> Unit, onClose: () -> Unit,
+    onDragOut: (AppInfo) -> Unit,
 ) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val t by animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = 0.78f, stiffness = 380f), label = "folderIn")
     var name by remember(folder.id) { mutableStateOf(folder.name) }
+    var folderBounds by remember(folder.id) { mutableStateOf<Rect?>(null) }
+    var draggingApp by remember { mutableStateOf<AppInfo?>(null) }
+    var dragPosition by remember { mutableStateOf(Offset.Zero) }
     Box(
         Modifier.fillMaxSize().graphicsLayer { alpha = t.coerceIn(0f, 1f) }.liquidScrim().noRipple { onClose() },
         contentAlignment = Alignment.Center,
     ) {
         Column(
             Modifier.padding(horizontal = 26.dp).fillMaxWidth()
+                .onGloballyPositioned { folderBounds = it.boundsInRoot() }
                 .graphicsLayer { scaleX = 0.7f + 0.3f * t; scaleY = 0.7f + 0.3f * t },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -1530,7 +1554,16 @@ fun FolderView(
                         Row(Modifier.fillMaxWidth().padding(vertical = 11.dp)) {
                             row.forEach { a ->
                                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                    AppIcon(a, 62.dp, true, { onLaunch(a) }, { onLong(a) })
+                                    AppIcon(
+                                        a, 62.dp, true, { onLaunch(a) }, { onLong(a) },
+                                        onDragStart = { dragPosition = it; draggingApp = a },
+                                        onDragMove = { dragPosition = it },
+                                        onDragEnd = { p ->
+                                            val outside = folderBounds?.inflate(40f)?.contains(p) == false
+                                            draggingApp = null
+                                            if (outside) onDragOut(a)
+                                        },
+                                    )
                                 }
                             }
                             repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -1543,6 +1576,7 @@ fun FolderView(
             }
             }
         }
+        draggingApp?.let { DragGhost(it, 62.dp) { dragPosition } }
     }
 }
 
