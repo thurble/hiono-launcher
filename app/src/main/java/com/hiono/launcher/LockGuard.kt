@@ -148,7 +148,7 @@ class LockA11yService : android.accessibilityservice.AccessibilityService() {
      */
     private fun dismissRecent() {
         val now = android.os.SystemClock.uptimeMillis()
-        if (!lockShown || lockAllowOther || bioBusy || now - lastRecentDismiss < 1200L) return
+        if (!lockShown || lockAllowOther || bioBusy || now - lastRecentDismiss < 100L) return
         lastRecentDismiss = now
         performGlobalAction(GLOBAL_ACTION_BACK)
     }
