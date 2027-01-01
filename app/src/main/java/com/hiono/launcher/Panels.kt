@@ -346,7 +346,7 @@ private fun LockClock(
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         if (showDate) Text(
             SimpleDateFormat(if (style == "tinggi") "EEE d MMMM" else "EEEE, d MMMM", id).format(now), color = color.copy(alpha = .92f),
-            fontSize = 19.sp, fontWeight = FontWeight.Medium, fontFamily = family,
+            fontSize = 19.sp, fontWeight = FontWeight.Medium,
         )
         if (style == "tinggi") {
             TallDigits(SimpleDateFormat(pattern, id).format(now), color, (if (compact) 150 else size * 4).dp, look)
@@ -451,12 +451,22 @@ private fun NotifStack(list: List<LockNotif>, showBody: Boolean, maxH: Dp, mode:
                     Modifier.padding(horizontal = (14 * i).dp).fillMaxWidth().height(40.dp)
                         .clip(RoundedCornerShape(22.dp)).background(Color.White.copy(.16f / i)),
                 )
-                val n = list.first()
-                Box(Modifier.padding(bottom = (8 * minOf(list.size - 1, 2)).dp)) {
-                    androidx.compose.runtime.key(n.key) {
-                        NotifCard(n, showBody, fmt) {
-                            lockNotifs = lockNotifs.filter { it.key != n.key }
-                            runCatching { notifService?.cancelNotification(n.key) }
+                androidx.compose.animation.AnimatedContent(
+                    targetState = list.firstOrNull(),
+                    transitionSpec = {
+                        (androidx.compose.animation.fadeIn(tween(240)) +
+                            androidx.compose.animation.slideInVertically(tween(240)) { it / 3 }) togetherWith
+                            (androidx.compose.animation.fadeOut(tween(170)) +
+                                androidx.compose.animation.slideOutVertically(tween(170)) { -it / 3 })
+                    },
+                    label = "notifStackSwap",
+                ) { n ->
+                    if (n != null) Box(Modifier.padding(bottom = (8 * minOf(list.size - 1, 2)).dp)) {
+                        androidx.compose.runtime.key(n.key) {
+                            NotifCard(n, showBody, fmt) {
+                                lockNotifs = lockNotifs.filter { it.key != n.key }
+                                runCatching { notifService?.cancelNotification(n.key) }
+                            }
                         }
                     }
                 }
@@ -676,6 +686,8 @@ private fun LockCover() {
     var clockSize by remember { mutableIntStateOf(sp.getInt("clockSize", 92)) }
     var showDate by remember { mutableStateOf(sp.getBoolean("showDate", true)) }
     var shortcuts by remember { mutableStateOf(sp.getBoolean("shortcuts", true)) }
+    var phoneHeight by remember { mutableIntStateOf(sp.getInt("phoneHeight", 54)) }
+    var cameraHeight by remember { mutableIntStateOf(sp.getInt("cameraHeight", 54)) }
     var h24 by remember { mutableStateOf(sp.getBoolean("h24", true)) }
     val look = ClockLook(
         typeface = remember(clockFont, fontVer) { clockTypeface(ctx, clockFont) },
@@ -906,10 +918,10 @@ private fun LockCover() {
                     .graphicsLayer { if (kind != "none") alpha = (1f - prog.value * 1.5f).coerceIn(0f, 1f) },
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                GlassKey({ shortcut(Intent(Intent.ACTION_DIAL)) }, 54.dp) {
+                GlassKey({ shortcut(Intent(Intent.ACTION_DIAL)) }, 54.dp, phoneHeight.dp) {
                     Icon(HionoIcons.of("phone"), "Telepon", tint = Color.White, modifier = Modifier.size(24.dp))
                 }
-                GlassKey({ shortcut(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)) }, 54.dp) {
+                GlassKey({ shortcut(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)) }, 54.dp, cameraHeight.dp) {
                     Icon(HionoIcons.of("camera"), "Kamera", tint = Color.White, modifier = Modifier.size(24.dp))
                 }
             }
@@ -1003,6 +1015,14 @@ private fun LockCover() {
                     }
                     else -> {
                         GlassSwitch("Tombol telepon dan kamera", shortcuts) { shortcuts = it; sp.edit().putBoolean("shortcuts", it).apply() }
+                        if (shortcuts) {
+                            GlassSlider("Tinggi tombol telepon", phoneHeight.toFloat(), 40f..100f, "${phoneHeight} dp") {
+                                phoneHeight = it.toInt(); sp.edit().putInt("phoneHeight", phoneHeight).apply()
+                            }
+                            GlassSlider("Tinggi tombol kamera", cameraHeight.toFloat(), 40f..100f, "${cameraHeight} dp") {
+                                cameraHeight = it.toInt(); sp.edit().putInt("cameraHeight", cameraHeight).apply()
+                            }
+                        }
                         GlassSwitch("Kartu mengisi daya", chargeCard) { chargeCard = it; sp.edit().putBoolean("chargeCard", it).apply() }
                         GlassHint("Pengaturan notifikasi, kunci, dan keamanan ada di menu Pengaturan Hiono.")
                     }
@@ -1359,12 +1379,12 @@ private fun LockoutNotice(sec: Long, onCancel: () -> Unit) {
 }
 
 @Composable
-private fun GlassKey(onClick: () -> Unit, size: Dp = 76.dp, content: @Composable BoxScope.() -> Unit) {
+private fun GlassKey(onClick: () -> Unit, size: Dp = 76.dp, height: Dp = size, content: @Composable BoxScope.() -> Unit) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val s by animateFloatAsState(if (pressed) .9f else 1f, spring(stiffness = 500f), label = "key")
     Box(
-        Modifier.size(size).graphicsLayer { scaleX = s; scaleY = s }.clip(CircleShape)
+        Modifier.width(size).height(height).graphicsLayer { scaleX = s; scaleY = s }.clip(CircleShape)
             .background(Brush.verticalGradient(listOf(Color.White.copy(if (pressed) .44f else .27f), Color.White.copy(if (pressed) .30f else .12f))))
             .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.55f), Color.White.copy(.08f))), CircleShape)
             .clickable(src, null) { onClick() },
