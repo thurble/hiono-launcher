@@ -455,7 +455,7 @@ private fun NotifCard(n: LockNotif, showBody: Boolean, fmt: SimpleDateFormat, on
         Modifier.fillMaxWidth()
             .onSizeChanged { w = it.width.toFloat() }
             .pointerInput(n.key) {
-                androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                detectHorizontalDragGestures(
                     onDragEnd = {
                         scope.launch {
                             if (kotlin.math.abs(off.value) > w * .3f) {
@@ -715,7 +715,7 @@ private fun LockCover() {
                 else 1f - ((rv() - .5f) / .5f).coerceIn(0f, 1f)
             }
             // tahan lama = mode edit. Sebelumnya .clickable di belakang menelan sentuhan awal sehingga tahan lama tidak pernah terdeteksi
-            .pointerInput(Unit) { androidx.compose.foundation.gestures.detectTapGestures(onTap = {}, onLongPress = { startEdit() }) },
+            .pointerInput(Unit) { detectTapGestures(onTap = {}, onLongPress = { startEdit() }) },
     ) {
         if (bgVideo != null || bgGif != null) Box(
             Modifier.fillMaxSize().graphicsLayer {
@@ -844,7 +844,7 @@ private fun LockCover() {
             // satu jari memindah, dua jari mencubit untuk besar/kecil
             Box(
                 Modifier.fillMaxSize().systemGestureExclusion().pointerInput(target, ver) {
-                    androidx.compose.foundation.gestures.detectTransformGestures { _, pan, zoom, _ ->
+                    detectTransformGestures { _, pan, zoom, _ ->
                         val d = density
                         when (target) {
                             "jam" -> { clockDx = (clockDx + pan.x / d).coerceIn(-160f, 160f); clockDy = (clockDy + pan.y / d).coerceIn(-80f, 450f); clockZoom = (clockZoom * zoom).coerceIn(.4f, 3f) }
