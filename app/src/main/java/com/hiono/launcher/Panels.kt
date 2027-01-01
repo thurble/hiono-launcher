@@ -21,7 +21,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.unit.Dp
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -30,9 +29,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import android.content.*
@@ -52,6 +55,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -473,7 +477,7 @@ private fun NotifCard(n: LockNotif, showBody: Boolean, fmt: SimpleDateFormat, on
         Modifier.fillMaxWidth()
             .onSizeChanged { w = it.width.toFloat() }
             .pointerInput(n.key) {
-                androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                detectHorizontalDragGestures(
                     onDragEnd = {
                         scope.launch {
                             if (kotlin.math.abs(off.value) > w * .3f) {
@@ -559,7 +563,7 @@ private fun LockCover() {
     var editing by remember { mutableStateOf(false) }
     var notifMode by remember { mutableIntStateOf(1) } // 0 bersih, 1 tumpuk, 2 daftar
     var tab by remember { mutableStateOf("posisi") }
-    var target by remember { mutableStateOf("auto") }
+    var target by remember(fg) { mutableStateOf(if (fg != null) "karakter" else "latar") }
     fun saveLayout() {
         sp.edit().putFloat("clockDx", clockDx).putFloat("clockDy", clockDy).putFloat("clockZoom", clockZoom)
             .putFloat("fgS", fgS).putFloat("fgDx", fgDx).putFloat("fgDy", fgDy)
@@ -809,7 +813,7 @@ private fun LockCover() {
                 else 1f - ((rv() - .5f) / .5f).coerceIn(0f, 1f)
             }
             // tahan lama = mode edit. Sebelumnya .clickable di belakang menelan sentuhan awal sehingga tahan lama tidak pernah terdeteksi
-            .pointerInput(Unit) { androidx.compose.foundation.gestures.detectTapGestures(onTap = {}, onLongPress = { startEdit() }) },
+            .pointerInput(Unit) { detectTapGestures(onTap = {}, onLongPress = { startEdit() }) },
     ) {
         if (bgVideo != null || bgGif != null) Box(
             Modifier.fillMaxSize().graphicsLayer {
@@ -935,21 +939,8 @@ private fun LockCover() {
             // satu jari memindah, dua jari mencubit; yang digeser ditentukan oleh sentuhan pertama (mode Otomatis)
             Box(
                 Modifier.fillMaxSize().pointerInput(target, fg) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val w = size.width.toFloat()
-                        val h = size.height.toFloat()
-                        val d = density
-                        val t = if (target != "auto") target else pickTarget(down.position, w, h, d)
-                        do {
-                            val ev = awaitPointerEvent()
-                            val zoom = ev.calculateZoom()
-                            val pan = ev.calculatePan()
-                            if (zoom != 1f || pan != Offset.Zero) {
-                                applyEdit(t, pan, zoom, w, h, d)
-                                ev.changes.forEach { if (it.positionChanged()) it.consume() }
-                            }
-                        } while (ev.changes.any { it.pressed })
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        applyEdit(target, pan, zoom, size.width.toFloat(), size.height.toFloat(), density)
                     }
                 },
             )
@@ -957,10 +948,10 @@ private fun LockCover() {
                 when (tab) {
                     "posisi" -> {
                         GlassChips(
-                            "Yang digeser", listOf("Otomatis" to "auto", "Jam" to "jam") + (if (fg != null) listOf("Karakter" to "karakter") else emptyList()) + listOf("Latar" to "latar"),
+                            "Yang digeser", listOf("Jam" to "jam") + (if (fg != null) listOf("Karakter" to "karakter") else emptyList()) + listOf("Latar" to "latar"),
                             target,
                         ) { target = it }
-                        GlassHint("Otomatis: sentuh jam, karakter, atau latar lalu geser dengan satu jari. Cubit dua jari untuk memperbesar atau mengecilkan. Gerakan terkunci pada yang pertama disentuh.")
+                        GlassHint("Pilih objek yang ingin digerakkan. Geser dengan satu jari atau cubit dengan dua jari untuk mengubah ukuran.")
                         GlassAction("Atur ulang posisi dan ukuran") {
                             when (target) {
                                 "jam" -> { clockDx = 0f; clockDy = 0f; clockZoom = 1f }
@@ -1181,7 +1172,7 @@ private fun ChargingCard(level: Int, full: Boolean) {
             edge.lineTo(x, 0f)
             var y = 0f
             while (y <= h) {
-                edge.lineTo(x + 5.dp.toPx() * kotlin.math.sin(y / h * 6.2831855f * 1.5f + phase), y)
+                edge.lineTo(x + 5.dp.toPx() * kotlin.math.sin((y / h * 6.2831855f * 1.5f + phase).toDouble()).toFloat(), y)
                 y += 4f
             }
             edge.lineTo(0f, h)
