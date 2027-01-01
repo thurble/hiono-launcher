@@ -25,7 +25,41 @@ jobs:
         with:
           gradle-version: 8.7
 
+      - name: Build installable debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hiono-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Validate and decode release signing key
+        env:
+          HIONO_KEYSTORE_BASE64: ${{ secrets.HIONO_KEYSTORE_BASE64 }}
+          HIONO_STORE_PASSWORD: ${{ secrets.HIONO_STORE_PASSWORD }}
+          HIONO_KEY_ALIAS: ${{ secrets.HIONO_KEY_ALIAS }}
+          HIONO_KEY_PASSWORD: ${{ secrets.HIONO_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in HIONO_KEYSTORE_BASE64 HIONO_STORE_PASSWORD HIONO_KEY_ALIAS HIONO_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing required GitHub Actions secret: $name"
+              exit 1
+            fi
+          done
+          printf '%s' "$HIONO_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > app/hiono.p12
+          test -s app/hiono.p12
+          keytool -list -storetype PKCS12 -keystore app/hiono.p12 \
+            -storepass "$HIONO_STORE_PASSWORD" -alias "$HIONO_KEY_ALIAS" >/dev/null
+          echo "Release keystore decoded and validated successfully."
+
       - name: Build release APK
+        env:
+          HIONO_STORE_PASSWORD: ${{ secrets.HIONO_STORE_PASSWORD }}
+          HIONO_KEY_ALIAS: ${{ secrets.HIONO_KEY_ALIAS }}
+          HIONO_KEY_PASSWORD: ${{ secrets.HIONO_KEY_PASSWORD }}
         run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Upload APK

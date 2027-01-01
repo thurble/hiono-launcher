@@ -2,6 +2,12 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+val hionoStorePassword = providers.environmentVariable("HIONO_STORE_PASSWORD").orNull
+val hionoKeyAlias = providers.environmentVariable("HIONO_KEY_ALIAS").orNull
+val hionoKeyPassword = providers.environmentVariable("HIONO_KEY_PASSWORD").orNull
+// Signing values are supplied by GitHub Actions secrets or the local build environment.
+val hasHionoSigning = listOf(hionoStorePassword, hionoKeyAlias, hionoKeyPassword).all { !it.isNullOrBlank() }
+
 android {
     namespace = "com.hiono.launcher"
     compileSdk = 34
@@ -16,9 +22,9 @@ android {
     signingConfigs {
         create("hiono") {
             storeFile = file("hiono.p12")
-            storePassword = "hiono123"
-            keyAlias = "hiono"
-            keyPassword = "hiono123"
+            storePassword = hionoStorePassword
+            keyAlias = hionoKeyAlias
+            keyPassword = hionoKeyPassword
             storeType = "pkcs12"
         }
     }
@@ -27,7 +33,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("hiono")
+            if (hasHionoSigning) signingConfig = signingConfigs.getByName("hiono")
         }
     }
     compileOptions {
