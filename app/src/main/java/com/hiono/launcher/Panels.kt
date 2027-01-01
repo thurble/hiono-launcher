@@ -573,7 +573,7 @@ private fun LockCover() {
     var editing by remember { mutableStateOf(false) }
     var notifMode by remember { mutableIntStateOf(1) } // 0 bersih, 1 tumpuk, 2 daftar
     var tab by remember { mutableStateOf("posisi") }
-    var target by remember(fg) { mutableStateOf(if (fg != null) "karakter" else "latar") }
+    var target by remember(fg) { mutableStateOf("jam") }
     fun saveLayout() {
         sp.edit().putFloat("clockDx", clockDx).putFloat("clockDy", clockDy).putFloat("clockZoom", clockZoom)
             .putFloat("fgS", fgS).putFloat("fgDx", fgDx).putFloat("fgDy", fgDy)
@@ -780,8 +780,11 @@ private fun LockCover() {
                 bgS = (bgS * zoom).coerceIn(1f, 4f)
                 // batas geser = bagian gambar yang berada di luar layar (tanpa tepi hitam)
                 val cover = bg?.let { maxOf(w / it.width, h / it.height) }
-                val mx = (((bg?.let { it.width * cover!! } ?: w) * bgS - w) / 2f / d).coerceAtLeast(0f)
-                val my = (((bg?.let { it.height * cover!! } ?: h) * bgS - h) / 2f / d).coerceAtLeast(0f)
+                // GIF/video tidak punya bitmap statis; gunakan ukuran layar sebagai dasar batas geser.
+                val baseW = bg?.let { it.width * cover!! } ?: w
+                val baseH = bg?.let { it.height * cover!! } ?: h
+                val mx = ((baseW * bgS - w) / 2f / d).coerceAtLeast(0f)
+                val my = ((baseH * bgS - h) / 2f / d).coerceAtLeast(0f)
                 bgDx = (bgDx + pan.x / d).coerceIn(-mx, mx)
                 bgDy = (bgDy + pan.y / d).coerceIn(-my, my)
             }
@@ -960,10 +963,10 @@ private fun LockCover() {
                 when (tab) {
                     "posisi" -> {
                         GlassChips(
-                            "Yang digeser", listOf("Jam" to "jam") + (if (fg != null) listOf("Karakter" to "karakter") else emptyList()) + listOf("Latar" to "latar"),
+                            "Pilih objek (tombol beralih)", listOf("Jam" to "jam") + (if (fg != null) listOf("Karakter" to "karakter") else emptyList()) + listOf("Latar" to "latar"),
                             target,
                         ) { target = it }
-                        GlassHint("Pilih objek yang ingin digerakkan. Geser dengan satu jari atau cubit dengan dua jari untuk mengubah ukuran.")
+                        GlassHint("Pilih Jam, Karakter, atau Latar terlebih dahulu. Objek yang dipilih akan bergerak dengan satu jari dan berubah ukuran dengan dua jari.")
                         GlassAction("Atur ulang posisi dan ukuran") {
                             when (target) {
                                 "jam" -> { clockDx = 0f; clockDy = 0f; clockZoom = 1f }
