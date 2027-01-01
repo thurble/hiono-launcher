@@ -297,9 +297,32 @@ private fun lockColor(name: String?): Color = Color(
     },
 )
 
+fun lockFontFile(ctx: Context) = java.io.File(ctx.filesDir, "lock_clock_font")
+var clockFontVer by mutableIntStateOf(0)
+
+private fun clockTypeface(ctx: Context): android.graphics.Typeface? {
+    val f = lockFontFile(ctx)
+    return if (f.exists()) runCatching { android.graphics.Typeface.createFromFile(f) }.getOrNull() else null
+}
+
+/** Salin font pilihan pengguna. Hanya TTF/OTF/TTC yang diterima (diperiksa dari 4 byte awal). */
+private fun saveClockFont(ctx: Context, uri: android.net.Uri): Boolean = runCatching {
+    val tmp = java.io.File(ctx.filesDir, "lock_clock_font.tmp")
+    ctx.contentResolver.openInputStream(uri)!!.use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
+    val h = ByteArray(4)
+    tmp.inputStream().use { it.read(h) }
+    val tag = String(h, Charsets.ISO_8859_1)
+    val ok = tmp.length() in 1024L..(20L * 1024 * 1024) &&
+        (tag == "OTTO" || tag == "true" || tag == "ttcf" || (h[0].toInt() == 0 && h[1].toInt() == 1 && h[2].toInt() == 0 && h[3].toInt() == 0))
+    if (ok) { lockFontFile(ctx).delete(); tmp.renameTo(lockFontFile(ctx)) } else { tmp.delete(); false }
+}.getOrDefault(false)
+
 @Composable
 private fun LockClock(now: Date, pattern: String, size: Int, style: String, color: Color, showDate: Boolean, custom: String = "", screenHdp: Float = 800f) {
     val id = Locale("id", "ID")
+    val lctx = LocalContext.current
+    val tf = remember(clockFontVer) { clockTypeface(lctx) }
+    val ff = remember(tf) { tf?.let { androidx.compose.ui.text.font.FontFamily(it) } }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         if (showDate) Text(
             SimpleDateFormat(if (style == "tinggi") "EEE d MMMM" else "EEEE, d MMMM", id).format(now), color = color.copy(alpha = .92f),
@@ -307,7 +330,7 @@ private fun LockClock(now: Date, pattern: String, size: Int, style: String, colo
         )
         if (style == "tinggi") {
             val h = minOf(size * 4f, screenHdp * .36f).dp
-            TallDigits(SimpleDateFormat(pattern, id).format(now), color, h)
+            TallDigits(SimpleDateFormat(pattern, id).format(now), color, h, tf)
             if (custom.isNotBlank()) Text(custom, color = color.copy(.9f), fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
             return@Column
         }
@@ -318,7 +341,7 @@ private fun LockClock(now: Date, pattern: String, size: Int, style: String, colo
                 drawRect(Brush.verticalGradient(listOf(color.copy(alpha = .98f), color.copy(alpha = .42f))), blendMode = BlendMode.SrcIn)
             } else Modifier
         Text(
-            SimpleDateFormat(pattern, id).format(now), color = color, fontSize = size.sp,
+            SimpleDateFormat(pattern, id).format(now), color = color, fontSize = size.sp, fontFamily = ff,
             fontWeight = when (style) { "tipis" -> FontWeight.ExtraLight; "tebal" -> FontWeight.Black; else -> FontWeight.Bold },
             modifier = glassFill,
         )
@@ -352,10 +375,10 @@ private fun NotifCards(list: List<LockNotif>, showBody: Boolean, maxH: Dp) {
 
 /** Digit tinggi-ramping bergaya kaca redup, direntangkan pas ke lebar layar. */
 @Composable
-private fun TallDigits(text: String, color: Color, height: Dp) {
-    val paint = remember {
+private fun TallDigits(text: String, color: Color, height: Dp, tf: android.graphics.Typeface? = null) {
+    val paint = remember(tf) {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.NORMAL)
+            typeface = tf ?: android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.NORMAL)
             textSize = 400f
             textScaleX = .7f
         }
@@ -666,7 +689,8 @@ private fun LockCover() {
     var notifBodyOn by remember { mutableStateOf(sp.getBoolean("notifBody", false)) }
     var mediaOn by remember { mutableStateOf(sp.getBoolean("mediaCard", true)) }
     var mediaStyle by remember { mutableStateOf(sp.getString("mediaStyle", "kaca") ?: "kaca") }
-    var btnBottom by remember { mutableFloatStateOf(sp.getFloat("btnBottom", 20f)) }
+    var btnBottom by remember { mutableFloatStateOf(sp.getFloat("btnBottom", 28f)) }
+    var pinSysOn by remember { mutableStateOf(sp.getBoolean("pinSys", false)) }
     // dasar jendela yang pernah terukur (tanpa animasi geser): dipakai agar tombol tidak naik bila dasar jendela naik
     var innerBottom by remember { mutableFloatStateOf(0f) }
     var innerBottomMax by remember { mutableFloatStateOf(0f) }
@@ -687,6 +711,13 @@ private fun LockCover() {
     }
     val pickFg = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch(kotlinx.coroutines.Dispatchers.IO) { savePhotoPng(ctx, uri, lockFgFile(ctx), 1600); ver++ }
+    }
+    val pickFont = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        lockAllowOther = false
+        if (uri != null) scope.launch {
+            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { saveClockFont(ctx, uri) }
+            if (ok) clockFontVer++ else android.widget.Toast.makeText(ctx, "File bukan font TTF atau OTF yang valid", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
     Box(
         Modifier.fillMaxSize()
@@ -921,6 +952,11 @@ private fun LockCover() {
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White.copy(.14f)).padding(12.dp),
                             decorationBox = { field -> Box { if (clockText.isEmpty()) Text("Teks custom di bawah jam", color = Color.White.copy(.5f), fontSize = 15.sp); field() } },
                         )
+                        val hasFont = clockFontVer >= 0 && lockFontFile(ctx).exists()
+                        GlassAction(if (hasFont) "Ganti font jam (TTF atau OTF)" else "Pilih font jam (TTF atau OTF)") {
+                            lockAllowOther = true; pickFont.launch(arrayOf("*/*"))
+                        }
+                        if (hasFont) GlassAction("Hapus font jam") { lockFontFile(ctx).delete(); clockFontVer++ }
                         GlassSwitch("Jam 24 jam", h24) { h24 = it; sp.edit().putBoolean("h24", it).apply() }
                         GlassSwitch("Tampilkan tanggal", showDate) { showDate = it; sp.edit().putBoolean("showDate", it).apply() }
                     }
@@ -954,6 +990,11 @@ private fun LockCover() {
                     else -> {
                         GlassSwitch("Tombol telepon dan kamera", shortcuts) { shortcuts = it; sp.edit().putBoolean("shortcuts", it).apply() }
                         if (shortcuts) GlassSlider("Tinggi tombol dari bawah", btnBottom, 0f..120f, "${btnBottom.toInt()} dp") { btnBottom = it; sp.edit().putFloat("btnBottom", it).apply() }
+                        GlassSwitch("Blokir Recent Apps penuh (sematkan layar)", pinSysOn) { on ->
+                            pinSysOn = on; sp.edit().putBoolean("pinSys", on).apply()
+                            runCatching { if (on) activity?.startLockTask() else activity?.stopLockTask() }
+                        }
+                        GlassHint("Hanya penyematan layar yang bisa memblokir Recent Apps sepenuhnya. Android meminta konfirmasi saat menyematkan. Untuk melepas, tahan tombol Kembali dan Recent Apps bersamaan.")
                         GlassSwitch("Kartu mengisi daya", chargeCard) { chargeCard = it; sp.edit().putBoolean("chargeCard", it).apply() }
                         GlassHint("Pengaturan notifikasi, kunci, dan keamanan ada di menu Pengaturan Hiono.")
                     }
