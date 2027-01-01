@@ -12,7 +12,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.unit.Dp
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -21,9 +20,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import android.content.*
@@ -43,6 +46,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -432,7 +436,7 @@ private fun NotifCard(n: LockNotif, showBody: Boolean, fmt: SimpleDateFormat, on
         Modifier.fillMaxWidth()
             .onSizeChanged { w = it.width.toFloat() }
             .pointerInput(n.key) {
-                androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                detectHorizontalDragGestures(
                     onDragEnd = {
                         scope.launch {
                             if (kotlin.math.abs(off.value) > w * .3f) {
@@ -691,7 +695,7 @@ private fun LockCover() {
                 else 1f - ((rv() - .5f) / .5f).coerceIn(0f, 1f)
             }
             // tahan lama = mode edit. Sebelumnya .clickable di belakang menelan sentuhan awal sehingga tahan lama tidak pernah terdeteksi
-            .pointerInput(Unit) { androidx.compose.foundation.gestures.detectTapGestures(onTap = {}, onLongPress = { startEdit() }) },
+            .pointerInput(Unit) { detectTapGestures(onTap = {}, onLongPress = { startEdit() }) },
     ) {
         if (bgVideo != null || bgGif != null) Box(
             Modifier.fillMaxSize().graphicsLayer {
@@ -815,7 +819,7 @@ private fun LockCover() {
             // satu jari memindah, dua jari mencubit untuk besar/kecil
             Box(
                 Modifier.fillMaxSize().systemGestureExclusion().pointerInput(target, ver) {
-                    androidx.compose.foundation.gestures.detectTransformGestures { _, pan, zoom, _ ->
+                    detectTransformGestures { _, pan, zoom, _ ->
                         val d = density
                         when (target) {
                             "jam" -> { clockDx = (clockDx + pan.x / d).coerceIn(-160f, 160f); clockDy = (clockDy + pan.y / d).coerceIn(-80f, 450f); clockZoom = (clockZoom * zoom).coerceIn(.4f, 3f) }
@@ -1063,7 +1067,7 @@ private fun ChargingCard(level: Int, full: Boolean) {
             edge.lineTo(x, 0f)
             var y = 0f
             while (y <= h) {
-                edge.lineTo(x + 5.dp.toPx() * kotlin.math.sin(y / h * 6.2831855f * 1.5f + phase), y)
+                edge.lineTo(x + 5.dp.toPx() * kotlin.math.sin((y / h * 6.2831855f * 1.5f + phase).toDouble()).toFloat(), y)
                 y += 4f
             }
             edge.lineTo(0f, h)
