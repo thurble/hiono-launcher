@@ -98,6 +98,7 @@ class LockA11yService : android.accessibilityservice.AccessibilityService() {
         handler.post {
             val wm = getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager
             if (!on) {
+                lastRecentDismiss = 0L
                 topGuard?.let { runCatching { wm.removeView(it) } }
                 bottomGuard?.let { runCatching { wm.removeView(it) } }
                 topGuard = null; bottomGuard = null
@@ -124,7 +125,9 @@ class LockA11yService : android.accessibilityservice.AccessibilityService() {
                 val nav = dim("navigation_bar_height")
                 // navigasi 3 tombol: tutup bilah tombol. Navigasi gestur: tutup strip tipis di tepi bawah tempat gestur
                 // Recent Apps dimulai (berguna di HP yang mengurus gestur lewat jendela sendiri, misalnya Xiaomi)
-                val h = if (threeButtonNav(this)) nav else (26 * dp).toInt()
+                // Cegah tombol Recent Apps dan sapuan overview dari area navigasi bawah.
+                // Area gestur dibuat lebih tinggi agar sapuan awal tidak lolos ke SystemUI (Android 9+).
+                val h = maxOf(nav, (if (threeButtonNav(this)) 48f else 64f).times(dp).toInt())
                 if (h > 0) {
                     val b = android.view.View(this).apply { setOnTouchListener { _, _ -> true } }
                     wm.addView(b, lp(h, android.view.Gravity.BOTTOM))
@@ -136,14 +139,25 @@ class LockA11yService : android.accessibilityservice.AccessibilityService() {
 
     private var lastHome = 0L
     private var lastShade = 0L
+    private var lastRecentDismiss = 0L
+
+    /**
+     * Recent Apps ditutup dengan BACK, bukan HOME. HOME memindahkan task ke launcher,
+     * lalu event perubahan jendela memicu HOME lagi sehingga tampak berkedip/loop.
+     * Debounce menahan event SystemUI beruntun selama transisi overview.
+     */
+    private fun dismissRecent() {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (!lockShown || lockAllowOther || bioBusy || now - lastRecentDismiss < 1200L) return
+        lastRecentDismiss = now
+        performGlobalAction(GLOBAL_ACTION_BACK)
+    }
 
     private fun home() {
         val n = android.os.SystemClock.uptimeMillis()
-        if (bioBusy || n - lastHome < 350) return
+        if (bioBusy || n - lastHome < 1000L) return
         lastHome = n
         performGlobalAction(GLOBAL_ACTION_HOME)
-        // tahan-geser bisa membuka Recent Apps lagi setelah HOME pertama: periksa ulang
-        handler.postDelayed({ if (lockShown) checkWindows() }, 400)
     }
 
     private fun closeShade() {
@@ -159,7 +173,8 @@ class LockA11yService : android.accessibilityservice.AccessibilityService() {
         val pkg = root.packageName?.toString()
         @Suppress("DEPRECATION")
         runCatching { root.recycle() }
-        if (pkg != null && pkg != packageName && !pkg.contains("systemui")) home()
+        if (pkg == null || pkg == packageName || pkg.contains("systemui")) return
+        if (pkg in homePkgs) dismissRecent() else home()
     }
 
     override fun onAccessibilityEvent(e: android.view.accessibility.AccessibilityEvent?) {
@@ -170,7 +185,7 @@ class LockA11yService : android.accessibilityservice.AccessibilityService() {
         val cls = e.className?.toString()?.lowercase().orEmpty()
         if (pkg.contains("systemui")) {
             // Recent Apps yang dihosting SystemUI: kembali ke Hiono
-            if (cls.contains("recents") || cls.contains("overview")) { home(); return }
+            if (cls.contains("recents") || cls.contains("overview")) { dismissRecent(); return }
             // Panel notifikasi / kontrol cepat: tutup, lalu ulangi karena animasi membuka butuh waktu
             val n = android.os.SystemClock.uptimeMillis()
             if (n - lastShade < 120) return
@@ -181,7 +196,7 @@ class LockA11yService : android.accessibilityservice.AccessibilityService() {
             return
         }
         // Recent Apps yang dihosting launcher bawaan HP, atau app lain yang naik ke depan
-        if (!lockAllowOther && (pkg in homePkgs || cls.contains("recents"))) home()
+        if (!lockAllowOther && (pkg in homePkgs || cls.contains("recents") || cls.contains("overview"))) dismissRecent()
         else checkWindows()
     }
 
