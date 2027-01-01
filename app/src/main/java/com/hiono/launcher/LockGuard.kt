@@ -96,6 +96,7 @@ class LockA11yService : android.accessibilityservice.AccessibilityService() {
      */
     fun guard(on: Boolean) {
         handler.post {
+            loop(on)
             val wm = getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager
             if (!on) {
                 topGuard?.let { runCatching { wm.removeView(it) } }
@@ -134,16 +135,33 @@ class LockA11yService : android.accessibilityservice.AccessibilityService() {
         }
     }
 
+    private var looping = false
+    private val frame = object : android.view.Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!looping) return
+            if (lockShown) checkWindows()
+            android.view.Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+
+    /** Selama layar kunci tampil, periksa jendela aktif di setiap frame (tanpa jeda) agar Recent Apps langsung ditutup. */
+    private fun loop(on: Boolean) {
+        if (on == looping) return
+        looping = on
+        if (on) android.view.Choreographer.getInstance().postFrameCallback(frame)
+        else android.view.Choreographer.getInstance().removeFrameCallback(frame)
+    }
+
     private var lastHome = 0L
     private var lastShade = 0L
 
     private fun home() {
         val n = android.os.SystemClock.uptimeMillis()
-        if (bioBusy || n - lastHome < 350) return
+        if (bioBusy || n - lastHome < 120) return
         lastHome = n
         performGlobalAction(GLOBAL_ACTION_HOME)
         // tahan-geser bisa membuka Recent Apps lagi setelah HOME pertama: periksa ulang
-        handler.postDelayed({ if (lockShown) checkWindows() }, 400)
+        handler.postDelayed({ if (lockShown) checkWindows() }, 150)
     }
 
     private fun closeShade() {
