@@ -717,6 +717,7 @@ private fun LockCover() {
     }
     val notifOn = sp.getBoolean("notif", true) && notifAccessOn(ctx)
     val notifBody = sp.getBoolean("notifBody", false)
+    // Keep tall clock at compact height while notifications occupy the lower layout.
     val pattern = if (h24) "HH:mm" else "h:mm"
     val navPad = remember { if (a11yOn(ctx) && threeButtonNav(ctx)) 52.dp else 8.dp }
     val tintBase = when (style) {
@@ -866,7 +867,7 @@ private fun LockCover() {
                             translationX = clockDx * density; translationY = clockDy * density
                             scaleX = clockZoom; scaleY = clockZoom
                         },
-                    ) { androidx.compose.runtime.key(clockStyle) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate, notifMode == 2, look) } }
+                    ) { androidx.compose.runtime.key(clockStyle) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate, notifOn && lockNotifs.isNotEmpty(), look) } }
                 }
             }
             // digambar sebesar aslinya (tanpa dipotong batas layar) agar tidak terpotong saat diperbesar atau digeser
@@ -889,7 +890,7 @@ private fun LockCover() {
         }
         Box(Modifier.fillMaxSize().padding(24.dp)) {
             if (homeVisible) Column(
-                Modifier.fillMaxSize().padding(bottom = navPad + if (shortcuts) 64.dp else 0.dp).graphicsLayer {
+                Modifier.fillMaxSize().padding(bottom = navPad + if (shortcuts) (maxOf(phoneHeight, cameraHeight) + 16).dp else 0.dp).graphicsLayer {
                     translationY = -prog.value * size.height * .08f
                     if (kind != "none") alpha = (1f - prog.value * 1.5f).coerceIn(0f, 1f)
                 },
@@ -904,7 +905,7 @@ private fun LockCover() {
                             translationX = clockDx * density; translationY = clockDy * density
                             scaleX = clockZoom; scaleY = clockZoom
                         },
-                    ) { androidx.compose.runtime.key(clockStyle) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate, notifMode == 2, look) } }
+                    ) { androidx.compose.runtime.key(clockStyle) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate, notifOn && lockNotifs.isNotEmpty(), look) } }
                 }
                 if (!editing && charging && chargeCard && battLevel >= 0) ChargingCard(battLevel, battFull)
                 if (!editing && notifOn && lockNotifs.isNotEmpty()) {
