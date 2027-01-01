@@ -188,10 +188,18 @@ class LockA11yService : android.accessibilityservice.AccessibilityService() {
     override fun onInterrupt() {}
 }
 
-/** true bila HP memakai navigasi 3 tombol (bukan gestur). */
+/**
+ * true hanya bila HP memang memakai navigasi 3 tombol. Xiaomi/HyperOS punya pengaturan gestur sendiri
+ * (force_fsg_nav_bar) yang tidak tercermin di pengaturan Android, jadi dicek lebih dulu.
+ * Bila tidak bisa dipastikan, dianggap gestur supaya tombol di layar kunci tidak terdorong naik.
+ */
 fun threeButtonNav(ctx: Context): Boolean = runCatching {
+    val cr = ctx.contentResolver
+    if (Settings.Global.getInt(cr, "force_fsg_nav_bar", 0) == 1) return@runCatching false
+    val mode = Settings.Secure.getInt(cr, "navigation_mode", -1) // 0 = 3 tombol, 1 = 2 tombol, 2 = gestur
+    if (mode >= 0) return@runCatching mode == 0
     val id = ctx.resources.getIdentifier("config_navBarInteractionMode", "integer", "android")
-    id <= 0 || ctx.resources.getInteger(id) != 2
+    id > 0 && ctx.resources.getInteger(id) == 0
 }.getOrDefault(false)
 
 /**

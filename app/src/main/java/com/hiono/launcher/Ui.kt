@@ -577,6 +577,7 @@ fun HionoApp(
                 bgVer++
                 cfg = cfg.copy(clockStyle = "glass").also { prefs.save(it) }
             },
+            onResetOrder = { order = emptyList(); prefs.setOrder(emptyList()); prefs.setPositions(emptyMap()); posTick++ },
             onResetDock = { dockKeys = null; prefs.clearDock() },
             hidden = apps.filter { it.key in hidden }, onUnhide = { unhide(it.key) },
             onFontPicked = { fontVer++; cfg = cfg.copy(font = "custom").also { prefs.save(it) } },

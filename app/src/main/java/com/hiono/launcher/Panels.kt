@@ -1,7 +1,16 @@
 package com.hiono.launcher
 
-import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.style.TextOverflow
@@ -12,6 +21,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.Dp
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -20,13 +30,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import android.content.*
@@ -46,7 +52,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -288,6 +293,33 @@ private fun askFinger(ctx: Context, device: Boolean = false, onOk: () -> Unit) {
     }
 }
 
+fun lockFontFile(ctx: Context) = File(ctx.filesDir, "lock_font.ttf")
+
+private fun clockTypeface(ctx: Context, name: String): android.graphics.Typeface? = when (name) {
+    "kondensasi" -> android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.NORMAL)
+    "sans" -> android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
+    "tebal" -> android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.NORMAL)
+    "tipis" -> android.graphics.Typeface.create("sans-serif-thin", android.graphics.Typeface.NORMAL)
+    "serif" -> android.graphics.Typeface.SERIF
+    "mono" -> android.graphics.Typeface.MONOSPACE
+    "tulis" -> android.graphics.Typeface.create("cursive", android.graphics.Typeface.NORMAL)
+    "kustom" -> lockFontFile(ctx).takeIf { it.exists() }?.let { runCatching { android.graphics.Typeface.createFromFile(it) }.getOrNull() }
+    else -> null
+}
+
+/** Tampilan jam yang bisa diatur: font, glass (keburaman isi), outline. */
+data class ClockLook(
+    val typeface: android.graphics.Typeface? = null,
+    val glass: Float = .30f,
+    val outline: Float = 0f,
+    val outlineColor: Color? = null,
+)
+
+/** Potong hanya arah vertikal, supaya kartu yang digeser ke samping tidak terpotong. */
+private fun Modifier.clipVertical(): Modifier = drawWithContent {
+    clipRect(left = -size.width, top = 0f, right = size.width * 2f, bottom = size.height) { this@drawWithContent.drawContent() }
+}
+
 private fun lockColor(name: String?): Color = Color(
     when (name) {
         "kuning" -> 0xFFFFE066
@@ -299,31 +331,39 @@ private fun lockColor(name: String?): Color = Color(
 )
 
 @Composable
-private fun LockClock(now: Date, pattern: String, size: Int, style: String, color: Color, showDate: Boolean, compact: Boolean = false, custom: String = "") {
+private fun LockClock(
+    now: Date, pattern: String, size: Int, style: String, color: Color, showDate: Boolean,
+    compact: Boolean = false, look: ClockLook = ClockLook(),
+) {
     val id = Locale("id", "ID")
+    val family = remember(look.typeface) { look.typeface?.let { androidx.compose.ui.text.font.FontFamily(it) } }
+    val outlineColor = look.outlineColor ?: color
+    val strokePx = with(androidx.compose.ui.platform.LocalDensity.current) { look.outline.dp.toPx() }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         if (showDate) Text(
             SimpleDateFormat(if (style == "tinggi") "EEE d MMMM" else "EEEE, d MMMM", id).format(now), color = color.copy(alpha = .92f),
-            fontSize = 19.sp, fontWeight = FontWeight.Medium,
+            fontSize = 19.sp, fontWeight = FontWeight.Medium, fontFamily = family,
         )
         if (style == "tinggi") {
-            val screenH = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
-            val h by androidx.compose.animation.core.animateDpAsState((if (compact) 130 else minOf(size * 4, screenH * 36 / 100)).dp, tween(260), label = "jam")
-            TallDigits(SimpleDateFormat(pattern, id).format(now), color, h)
-            if (custom.isNotBlank()) Text(custom, color = color.copy(.9f), fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+            TallDigits(SimpleDateFormat(pattern, id).format(now), color, (if (compact) 150 else size * 4).dp, look)
             return@Column
         }
+        val glassEnd = (look.glass + .12f).coerceIn(.05f, 1f)
         val glassFill = if (style == "ios") Modifier
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()
-                drawRect(Brush.verticalGradient(listOf(color.copy(alpha = .98f), color.copy(alpha = .42f))), blendMode = BlendMode.SrcIn)
+                drawRect(Brush.verticalGradient(listOf(color.copy(alpha = .98f), color.copy(alpha = glassEnd))), blendMode = BlendMode.SrcIn)
             } else Modifier
-        Text(
-            SimpleDateFormat(pattern, id).format(now), color = color, fontSize = size.sp,
-            fontWeight = when (style) { "tipis" -> FontWeight.ExtraLight; "tebal" -> FontWeight.Black; else -> FontWeight.Bold },
-            modifier = glassFill,
-        )
+        val weight = when (style) { "tipis" -> FontWeight.ExtraLight; "tebal" -> FontWeight.Black; else -> FontWeight.Bold }
+        val txt = SimpleDateFormat(pattern, id).format(now)
+        Box {
+            if (strokePx > 0f) Text(
+                txt, color = outlineColor, fontSize = size.sp, fontWeight = weight, fontFamily = family,
+                style = androidx.compose.ui.text.TextStyle(drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(strokePx)),
+            )
+            Text(txt, color = color, fontSize = size.sp, fontWeight = weight, fontFamily = family, modifier = glassFill)
+        }
     }
 }
 
@@ -339,7 +379,7 @@ private fun NotifCards(list: List<LockNotif>, showBody: Boolean, maxH: Dp) {
         used += h
         count++
     }
-    Column(Modifier.fillMaxWidth().heightIn(max = maxH), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().heightIn(max = maxH).clipVertical().animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         list.take(count).forEach { n ->
             androidx.compose.runtime.key(n.key) {
                 NotifCard(n, showBody, fmt) {
@@ -352,30 +392,34 @@ private fun NotifCards(list: List<LockNotif>, showBody: Boolean, maxH: Dp) {
     }
 }
 
-/** Digit tinggi-ramping bergaya kaca redup, direntangkan pas ke lebar layar. */
+/** Digit tinggi-ramping bergaya kaca, direntangkan pas ke lebar layar. Font, isi kaca, dan outline bisa diatur. */
 @Composable
-private fun TallDigits(text: String, color: Color, height: Dp) {
-    val paint = remember {
+private fun TallDigits(text: String, color: Color, height: Dp, look: ClockLook) {
+    val paint = remember(look.typeface) {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.NORMAL)
+            typeface = look.typeface ?: android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.NORMAL)
             textSize = 400f
             textScaleX = .7f
         }
     }
+    val outlineColor = look.outlineColor ?: color
     androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(height).padding(top = 8.dp)) {
         val r = android.graphics.Rect()
         paint.getTextBounds(text, 0, text.length, r)
+        if (r.width() <= 0 || r.height() <= 0) return@Canvas
         val c = drawContext.canvas.nativeCanvas
         c.save()
         c.scale(size.width / r.width(), size.height / r.height())
         c.translate(-r.left.toFloat(), -r.top.toFloat())
         paint.style = android.graphics.Paint.Style.FILL
-        paint.color = color.copy(alpha = .30f).toArgb()
+        paint.color = color.copy(alpha = look.glass.coerceIn(0f, 1f)).toArgb()
         c.drawText(text, 0f, 0f, paint)
-        paint.style = android.graphics.Paint.Style.STROKE
-        paint.strokeWidth = 1.5f
-        paint.color = color.copy(alpha = .55f).toArgb()
-        c.drawText(text, 0f, 0f, paint)
+        if (look.outline > 0f) {
+            paint.style = android.graphics.Paint.Style.STROKE
+            paint.strokeWidth = look.outline * 1.1f
+            paint.color = outlineColor.copy(alpha = .75f).toArgb()
+            c.drawText(text, 0f, 0f, paint)
+        }
         c.restore()
     }
 }
@@ -395,14 +439,7 @@ private fun NotifStack(list: List<LockNotif>, showBody: Boolean, maxH: Dp, mode:
         },
         contentAlignment = Alignment.BottomCenter,
     ) {
-        androidx.compose.animation.AnimatedContent(
-            mode, contentAlignment = Alignment.BottomCenter, label = "notif",
-            transitionSpec = {
-                (androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.slideInVertically(tween(260)) { it / 5 })
-                    .togetherWith(androidx.compose.animation.fadeOut(tween(140)))
-                    .using(androidx.compose.animation.SizeTransform(clip = false))
-            },
-        ) { shown -> when (shown) {
+        when (mode) {
             0 -> Text("${list.size} notifikasi - geser ke atas", color = Color.White.copy(.7f), fontSize = 13.sp, modifier = Modifier.padding(14.dp))
             1 -> Box(contentAlignment = Alignment.BottomCenter) {
                 // lapisan di belakang kartu teratas
@@ -421,7 +458,7 @@ private fun NotifStack(list: List<LockNotif>, showBody: Boolean, maxH: Dp, mode:
                 }
             }
             else -> NotifCards(list, showBody, maxH)
-        } }
+        }
     }
 }
 
@@ -436,11 +473,11 @@ private fun NotifCard(n: LockNotif, showBody: Boolean, fmt: SimpleDateFormat, on
         Modifier.fillMaxWidth()
             .onSizeChanged { w = it.width.toFloat() }
             .pointerInput(n.key) {
-                detectHorizontalDragGestures(
+                androidx.compose.foundation.gestures.detectHorizontalDragGestures(
                     onDragEnd = {
                         scope.launch {
                             if (kotlin.math.abs(off.value) > w * .3f) {
-                                off.animateTo(if (off.value > 0) w * 1.3f else -w * 1.3f, tween(180, easing = FastOutSlowInEasing))
+                                off.animateTo(if (off.value > 0) w else -w, tween(180, easing = FastOutSlowInEasing))
                                 onDismiss()
                             } else off.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
                         }
@@ -509,8 +546,9 @@ private fun LockCover() {
     val bgGif = remember(ver) { lockBgGif(ctx).takeIf { it.exists() } }
     val bgVideo = remember(ver) { lockBgVideo(ctx).takeIf { it.exists() } }
     val fg = remember(ver) { lockFgFile(ctx).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() } }
-    var clockDx by remember { mutableFloatStateOf(sp.getFloat("clockDx", 0f).coerceIn(-160f, 160f)) }
-    var clockDy by remember { mutableFloatStateOf(sp.getFloat("clockDy", 0f).coerceIn(-80f, 450f)) }
+    var clockDx by remember { mutableFloatStateOf(sp.getFloat("clockDx", 0f)) }
+    var clockDy by remember { mutableFloatStateOf(sp.getFloat("clockDy", 0f)) }
+    var clockBase by remember { mutableStateOf(Rect.Zero) }
     var clockZoom by remember { mutableFloatStateOf(sp.getFloat("clockZoom", 1f)) }
     var fgS by remember { mutableFloatStateOf(sp.getFloat("fgS", 1f)) }
     var fgDx by remember { mutableFloatStateOf(sp.getFloat("fgDx", 0f)) }
@@ -519,12 +557,9 @@ private fun LockCover() {
     var bgDx by remember { mutableFloatStateOf(sp.getFloat("bgDx", 0f)) }
     var bgDy by remember { mutableFloatStateOf(sp.getFloat("bgDy", 0f)) }
     var editing by remember { mutableStateOf(false) }
-    var clockText by remember { mutableStateOf(sp.getString("clockText", "") ?: "") }
-    var clockH by remember { mutableIntStateOf(0) }
-    val editFade by androidx.compose.animation.core.animateFloatAsState(if (editing) 0f else 1f, tween(240), label = "edit")
     var notifMode by remember { mutableIntStateOf(1) } // 0 bersih, 1 tumpuk, 2 daftar
     var tab by remember { mutableStateOf("posisi") }
-    var target by remember { mutableStateOf("jam") }
+    var target by remember { mutableStateOf("auto") }
     fun saveLayout() {
         sp.edit().putFloat("clockDx", clockDx).putFloat("clockDy", clockDy).putFloat("clockZoom", clockZoom)
             .putFloat("fgS", fgS).putFloat("fgDx", fgDx).putFloat("fgDy", fgDy)
@@ -578,7 +613,7 @@ private fun LockCover() {
         bars?.show(all)
         enterTick++
         if (kind != "none") {
-            if (fx) fxT.animateTo(1f, tween(480, easing = FastOutSlowInEasing)) else fade.animateTo(0f, tween(240))
+            if (fx) fxT.animateTo(1f, tween(750, easing = FastOutSlowInEasing)) else fade.animateTo(0f, tween(240))
         }
         lockShown = false
     }
@@ -624,12 +659,26 @@ private fun LockCover() {
     var style by remember { mutableStateOf(sp.getString("style", "kaca") ?: "kaca") }
     var clockStyle by remember { mutableStateOf(sp.getString("clockStyle", "ios") ?: "ios") }
     var clockColorName by remember { mutableStateOf(sp.getString("clockColor", "putih") ?: "putih") }
-    val clockColor = lockColor(clockColorName)
+    var clockHue by remember { mutableFloatStateOf(sp.getFloat("clockHue", 200f)) }
+    var clockSat by remember { mutableFloatStateOf(sp.getFloat("clockSat", .5f)) }
+    var clockVal by remember { mutableFloatStateOf(sp.getFloat("clockVal", 1f)) }
+    val clockColor = if (clockColorName == "kustom") Color.hsv(clockHue, clockSat, clockVal) else lockColor(clockColorName)
+    var clockFont by remember { mutableStateOf(sp.getString("clockFont", "bawaan") ?: "bawaan") }
+    var fontVer by remember { mutableIntStateOf(0) }
+    var clockGlass by remember { mutableFloatStateOf(sp.getFloat("clockGlass", .30f)) }
+    var clockOutline by remember { mutableFloatStateOf(sp.getFloat("clockOutline", -1f)) }
+    var clockOutlineName by remember { mutableStateOf(sp.getString("clockOutlineColor", "jam") ?: "jam") }
     var clockPos by remember { mutableStateOf(sp.getString("clockPos", "atas") ?: "atas") }
     var clockSize by remember { mutableIntStateOf(sp.getInt("clockSize", 92)) }
     var showDate by remember { mutableStateOf(sp.getBoolean("showDate", true)) }
     var shortcuts by remember { mutableStateOf(sp.getBoolean("shortcuts", true)) }
     var h24 by remember { mutableStateOf(sp.getBoolean("h24", true)) }
+    val look = ClockLook(
+        typeface = remember(clockFont, fontVer) { clockTypeface(ctx, clockFont) },
+        glass = clockGlass,
+        outline = if (clockOutline < 0f) (if (clockStyle == "tinggi") 1.5f else 0f) else clockOutline,
+        outlineColor = when (clockOutlineName) { "putih" -> Color.White; "hitam" -> Color.Black; else -> null },
+    )
     var chargeCard by remember { mutableStateOf(sp.getBoolean("chargeCard", true)) }
     // status pengisian daya (untuk kartu mengisi daya di bawah jam)
     var battLevel by remember { mutableIntStateOf(-1) }
@@ -665,6 +714,71 @@ private fun LockCover() {
     val pickFg = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch(kotlinx.coroutines.Dispatchers.IO) { savePhotoPng(ctx, uri, lockFgFile(ctx), 1600); ver++ }
     }
+    // sentuhan pertama menentukan apa yang digeser: karakter (piksel tidak transparan), jam, atau latar. Dikunci sampai jari diangkat.
+    fun pickTarget(p: Offset, w: Float, h: Float, d: Float): String {
+        val f = fg?.asAndroidBitmap()
+        if (f != null) {
+            val k = maxOf(w / f.width, h / f.height)
+            val qx = w / 2f + (p.x - w / 2f - fgDx * d) / fgS
+            val qy = h / 2f + (p.y - h / 2f - fgDy * d) / fgS
+            val bx = ((qx - w / 2f) / k + f.width / 2f).toInt()
+            val by = ((qy - h / 2f) / k + f.height / 2f).toInt()
+            var hit = false
+            for (ox in -1..1) for (oy in -1..1) {
+                val x = bx + ox * 14
+                val y = by + oy * 14
+                if (x in 0 until f.width && y in 0 until f.height && (f.getPixel(x, y) ushr 24) > 40) hit = true
+            }
+            if (hit) return "karakter"
+        }
+        val b = clockBase
+        if (b != Rect.Zero) {
+            val c = b.center + Offset(clockDx * d, clockDy * d)
+            val hw = b.width * clockZoom / 2f + 24f * d
+            val hh = b.height * clockZoom / 2f + 24f * d
+            if (kotlin.math.abs(p.x - c.x) <= hw && kotlin.math.abs(p.y - c.y) <= hh) return "jam"
+        }
+        return "latar"
+    }
+    fun applyEdit(t: String, pan: Offset, zoom: Float, w: Float, h: Float, d: Float) {
+        when (t) {
+            "jam" -> {
+                val b = clockBase
+                val maxZ = if (b.width > 1f) minOf(3f, w / b.width) else 3f
+                clockZoom = (clockZoom * zoom).coerceIn(minOf(.4f, maxZ), maxZ)
+                if (b == Rect.Zero) { clockDx += pan.x / d; clockDy += pan.y / d }
+                else {
+                    // jam selalu utuh di dalam layar
+                    val hw = b.width * clockZoom / 2f
+                    val hh = b.height * clockZoom / 2f
+                    var cx = b.center.x + clockDx * d + pan.x
+                    var cy = b.center.y + clockDy * d + pan.y
+                    cx = if (hw * 2f >= w) w / 2f else cx.coerceIn(hw, w - hw)
+                    cy = if (hh * 2f >= h) h / 2f else cy.coerceIn(hh, h - hh)
+                    clockDx = (cx - b.center.x) / d
+                    clockDy = (cy - b.center.y) / d
+                }
+            }
+            "karakter" -> { fgDx += pan.x / d; fgDy += pan.y / d; fgS = (fgS * zoom).coerceIn(.3f, 4f) }
+            else -> {
+                bgS = (bgS * zoom).coerceIn(1f, 4f)
+                // batas geser = bagian gambar yang berada di luar layar (tanpa tepi hitam)
+                val cover = bg?.let { maxOf(w / it.width, h / it.height) }
+                val mx = (((bg?.let { it.width * cover!! } ?: w) * bgS - w) / 2f / d).coerceAtLeast(0f)
+                val my = (((bg?.let { it.height * cover!! } ?: h) * bgS - h) / 2f / d).coerceAtLeast(0f)
+                bgDx = (bgDx + pan.x / d).coerceIn(-mx, mx)
+                bgDy = (bgDy + pan.y / d).coerceIn(-my, my)
+            }
+        }
+    }
+    val pickFont = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val ok = copyUriTo(ctx, uri, lockFontFile(ctx)) &&
+                runCatching { android.graphics.Typeface.createFromFile(lockFontFile(ctx)) }.isSuccess
+            if (ok) { clockFont = "kustom"; sp.edit().putString("clockFont", "kustom").apply(); fontVer++ } else lockFontFile(ctx).delete()
+        }
+    }
+
     Box(
         Modifier.fillMaxSize()
             .pointerInput(Unit) {
@@ -676,7 +790,7 @@ private fun LockCover() {
                         scope.launch {
                             if (pad || editing) return@launch
                             if (prog.value > .3f) {
-                                if (kind == "none") { bars?.show(all); prog.animateTo(1f, tween(280, easing = FastOutSlowInEasing)); unlock() }
+                                if (kind == "none") { bars?.show(all); prog.animateTo(1f, tween(if (fx) 650 else 280, easing = FastOutSlowInEasing)); unlock() }
                                 else { pad = true; prog.animateTo(1f, tween(280, easing = FastOutSlowInEasing)) }
                             } else prog.animateTo(0f, tween(240, easing = FastOutSlowInEasing))
                         }
@@ -695,7 +809,7 @@ private fun LockCover() {
                 else 1f - ((rv() - .5f) / .5f).coerceIn(0f, 1f)
             }
             // tahan lama = mode edit. Sebelumnya .clickable di belakang menelan sentuhan awal sehingga tahan lama tidak pernah terdeteksi
-            .pointerInput(Unit) { detectTapGestures(onTap = {}, onLongPress = { startEdit() }) },
+            .pointerInput(Unit) { androidx.compose.foundation.gestures.detectTapGestures(onTap = {}, onLongPress = { startEdit() }) },
     ) {
         if (bgVideo != null || bgGif != null) Box(
             Modifier.fillMaxSize().graphicsLayer {
@@ -733,18 +847,23 @@ private fun LockCover() {
                             translationX = clockDx * density; translationY = clockDy * density
                             scaleX = clockZoom; scaleY = clockZoom
                         },
-                    ) { androidx.compose.runtime.key(clockStyle) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate, notifMode == 2, clockText) } }
+                    ) { androidx.compose.runtime.key(clockStyle) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate, notifMode == 2, look) } }
                 }
             }
+            // digambar sebesar aslinya (tanpa dipotong batas layar) agar tidak terpotong saat diperbesar atau digeser
             androidx.compose.foundation.Canvas(
-                Modifier.fillMaxSize().graphicsLayer { if (kind != "none") alpha = (1f - prog.value * 1.5f).coerceIn(0f, 1f) },
+                Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = fgS; scaleY = fgS
+                    translationX = fgDx * density; translationY = fgDy * density
+                    if (kind != "none") alpha = (1f - prog.value * 1.5f).coerceIn(0f, 1f)
+                },
             ) {
-                val k = maxOf(size.width / fg.width, size.height / fg.height) * fgS
+                val k = maxOf(size.width / fg.width, size.height / fg.height)
                 val w = fg.width * k
                 val h = fg.height * k
                 drawImage(
                     fg,
-                    dstOffset = androidx.compose.ui.unit.IntOffset(((size.width - w) / 2 + fgDx * density).toInt(), ((size.height - h) / 2 + fgDy * density).toInt()),
+                    dstOffset = androidx.compose.ui.unit.IntOffset(((size.width - w) / 2f).toInt(), ((size.height - h) / 2f).toInt()),
                     dstSize = androidx.compose.ui.unit.IntSize(w.toInt(), h.toInt()),
                 )
             }
@@ -758,28 +877,29 @@ private fun LockCover() {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (clockPos == "tengah") Spacer(Modifier.weight(.45f)) else Spacer(Modifier.height(64.dp))
-                Box(
-                    Modifier.onSizeChanged { clockH = it.height }.graphicsLayer {
-                        alpha = if (fg != null) 0f else 1f
-                        translationX = clockDx * density; translationY = clockDy * density
-                        scaleX = clockZoom; scaleY = clockZoom
-                    },
-                ) { androidx.compose.runtime.key(clockStyle) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate, notifMode == 2, clockText) } }
-                // graphicsLayer tidak mengubah layout, jadi pergeseran/zoom jam diberi ruang di sini
-                Spacer(Modifier.height((clockDy + clockH * (clockZoom - 1f) / 2f / LocalContext.current.resources.displayMetrics.density).coerceIn(0f, 180f).dp))
-                if (charging && chargeCard && battLevel >= 0) ChargingCard(battLevel, battFull)
-                if (notifOn && lockNotifs.isNotEmpty()) {
-                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().graphicsLayer { alpha = editFade }, contentAlignment = Alignment.BottomCenter) {
-                        androidx.compose.runtime.key(clockStyle) { NotifStack(lockNotifs, notifBody && maxHeight > 270.dp, maxHeight, notifMode) { notifMode = it } }
+                // pembungkus tanpa transformasi: ukuran asli jam, dipakai untuk mendeteksi sentuhan dan membatasi geseran
+                Box(Modifier.onGloballyPositioned { clockBase = it.boundsInRoot() }) {
+                    Box(
+                        Modifier.graphicsLayer {
+                            alpha = if (fg != null) 0f else 1f
+                            translationX = clockDx * density; translationY = clockDy * density
+                            scaleX = clockZoom; scaleY = clockZoom
+                        },
+                    ) { androidx.compose.runtime.key(clockStyle) { LockClock(now, pattern, clockSize, clockStyle, clockColor, showDate, notifMode == 2, look) } }
+                }
+                if (!editing && charging && chargeCard && battLevel >= 0) ChargingCard(battLevel, battFull)
+                if (!editing && notifOn && lockNotifs.isNotEmpty()) {
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipVertical(), contentAlignment = Alignment.BottomCenter) {
+                        androidx.compose.runtime.key(clockStyle) { NotifStack(lockNotifs, notifBody, maxHeight, notifMode) { notifMode = it } }
                     }
                     Spacer(Modifier.height(8.dp))
                 } else Spacer(Modifier.weight(1f))
-                if (fpOk) Box(Modifier.graphicsLayer { alpha = editFade }) { FingerHint(fpMsg, fpShake) { askFinger(ctx, useDevice) { attempt(true) } } }
+                if (!editing && fpOk) FingerHint(fpMsg, fpShake) { askFinger(ctx, useDevice) { attempt(true) } }
             }
             // tombol dijangkar sendiri di bawah: posisinya tidak ikut bergeser oleh jam, notifikasi, atau mode edit
-            if (homeVisible && shortcuts) Row(
+            if (homeVisible && !editing && shortcuts) Row(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = navPad)
-                    .graphicsLayer { alpha = editFade * if (kind != "none") (1f - prog.value * 1.5f).coerceIn(0f, 1f) else 1f },
+                    .graphicsLayer { if (kind != "none") alpha = (1f - prog.value * 1.5f).coerceIn(0f, 1f) },
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 GlassKey({ shortcut(Intent(Intent.ACTION_DIAL)) }, 54.dp) {
@@ -811,73 +931,67 @@ private fun LockCover() {
                 }
             }
         }
-        LaunchedEffect(clockDx, clockDy, clockZoom, fgS, fgDx, fgDy, bgS, bgDx, bgDy) {
-            kotlinx.coroutines.delay(250); saveLayout()
-        }
-        LaunchedEffect(editing) { if (!editing) bars?.hide(all) }
         if (editing) {
-            // satu jari memindah, dua jari mencubit untuk besar/kecil
+            // satu jari memindah, dua jari mencubit; yang digeser ditentukan oleh sentuhan pertama (mode Otomatis)
             Box(
-                Modifier.fillMaxSize().systemGestureExclusion().pointerInput(target, ver) {
-                    detectTransformGestures { _, pan, zoom, _ ->
+                Modifier.fillMaxSize().pointerInput(target, fg) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val w = size.width.toFloat()
+                        val h = size.height.toFloat()
                         val d = density
-                        when (target) {
-                            "jam" -> { clockDx = (clockDx + pan.x / d).coerceIn(-160f, 160f); clockDy = (clockDy + pan.y / d).coerceIn(-80f, 450f); clockZoom = (clockZoom * zoom).coerceIn(.4f, 3f) }
-                            "karakter" -> {
-                                fgS = (fgS * zoom).coerceIn(.3f, 3f)
-                                // pusat karakter tidak boleh keluar layar
-                                val mx = size.width / 2f / d
-                                val my = size.height / 2f / d
-                                fgDx = (fgDx + pan.x / d).coerceIn(-mx, mx); fgDy = (fgDy + pan.y / d).coerceIn(-my, my)
+                        val t = if (target != "auto") target else pickTarget(down.position, w, h, d)
+                        do {
+                            val ev = awaitPointerEvent()
+                            val zoom = ev.calculateZoom()
+                            val pan = ev.calculatePan()
+                            if (zoom != 1f || pan != Offset.Zero) {
+                                applyEdit(t, pan, zoom, w, h, d)
+                                ev.changes.forEach { if (it.positionChanged()) it.consume() }
                             }
-                            else -> {
-                                bgS = (bgS * zoom).coerceIn(1f, 4f)
-                                // batas geser = bagian gambar yang berada di luar layar (tanpa tepi hitam)
-                                val cover = bg?.let { maxOf(size.width.toFloat() / it.width, size.height.toFloat() / it.height) }
-                                val mx = (((bg?.let { it.width * cover!! } ?: size.width.toFloat()) * bgS - size.width) / 2f / d).coerceAtLeast(0f)
-                                val my = (((bg?.let { it.height * cover!! } ?: size.height.toFloat()) * bgS - size.height) / 2f / d).coerceAtLeast(0f)
-                                bgDx = (bgDx + pan.x / d).coerceIn(-mx, mx); bgDy = (bgDy + pan.y / d).coerceIn(-my, my)
-                            }
-                        }
+                        } while (ev.changes.any { it.pressed })
                     }
                 },
             )
-        }
-        androidx.compose.animation.AnimatedVisibility(
-            editing, Modifier.align(Alignment.BottomCenter),
-            enter = androidx.compose.animation.slideInVertically(tween(260)) { it } + androidx.compose.animation.fadeIn(tween(200)),
-            exit = androidx.compose.animation.slideOutVertically(tween(220)) { it } + androidx.compose.animation.fadeOut(tween(180)),
-        ) { Box {
-            GlassSheet(tab, { tab = it; if (it == "latar") target = "latar" else if (it == "jam") target = "jam" }, { saveLayout(); lockAllowOther = false; editing = false }) {
+            GlassSheet(tab, { tab = it }, { saveLayout(); lockAllowOther = false; editing = false }) {
                 when (tab) {
                     "posisi" -> {
                         GlassChips(
-                            "Yang digeser", listOf("Jam" to "jam") + (if (fg != null) listOf("Karakter" to "karakter") else emptyList()) + listOf("Latar" to "latar"),
+                            "Yang digeser", listOf("Otomatis" to "auto", "Jam" to "jam") + (if (fg != null) listOf("Karakter" to "karakter") else emptyList()) + listOf("Latar" to "latar"),
                             target,
                         ) { target = it }
-                        GlassHint("Geser satu jari untuk memindah. Cubit dua jari untuk memperbesar atau mengecilkan.")
+                        GlassHint("Otomatis: sentuh jam, karakter, atau latar lalu geser dengan satu jari. Cubit dua jari untuk memperbesar atau mengecilkan. Gerakan terkunci pada yang pertama disentuh.")
                         GlassAction("Atur ulang posisi dan ukuran") {
                             when (target) {
                                 "jam" -> { clockDx = 0f; clockDy = 0f; clockZoom = 1f }
                                 "karakter" -> { fgS = 1f; fgDx = 0f; fgDy = 0f }
-                                else -> { bgS = 1f; bgDx = 0f; bgDy = 0f }
+                                "latar" -> { bgS = 1f; bgDx = 0f; bgDy = 0f }
+                                else -> { clockDx = 0f; clockDy = 0f; clockZoom = 1f; fgS = 1f; fgDx = 0f; fgDy = 0f; bgS = 1f; bgDx = 0f; bgDy = 0f }
                             }
                         }
                     }
                     "jam" -> {
                         GlassChips("Gaya jam", listOf("Tinggi" to "tinggi", "iOS kaca" to "ios", "Tipis" to "tipis", "Tebal" to "tebal"), clockStyle) { clockStyle = it; sp.edit().putString("clockStyle", it).apply() }
-                        GlassChips("Warna jam", listOf("Putih" to "putih", "Kuning" to "kuning", "Biru" to "biru", "Pink" to "pink", "Hijau" to "hijau"), clockColorName) { clockColorName = it; sp.edit().putString("clockColor", it).apply() }
+                        GlassChips(
+                            "Font", listOf("Bawaan" to "bawaan", "Kondensasi" to "kondensasi", "Sans" to "sans", "Tebal" to "tebal", "Tipis" to "tipis", "Serif" to "serif", "Mono" to "mono", "Tulisan" to "tulis", "Kustom" to "kustom"),
+                            clockFont,
+                        ) { clockFont = it; sp.edit().putString("clockFont", it).apply() }
+                        GlassAction("Pilih file font sendiri (.ttf / .otf)") { lockAllowOther = true; pickFont.launch(arrayOf("*/*")) }
+                        GlassChips(
+                            "Warna jam", listOf("Putih" to "putih", "Kuning" to "kuning", "Biru" to "biru", "Pink" to "pink", "Hijau" to "hijau", "Kustom" to "kustom"),
+                            clockColorName,
+                        ) { clockColorName = it; sp.edit().putString("clockColor", it).apply() }
+                        if (clockColorName == "kustom") {
+                            GlassSlider("Corak warna", clockHue, 0f..360f, "${clockHue.toInt()}") { clockHue = it; sp.edit().putFloat("clockHue", it).apply() }
+                            GlassSlider("Kepekatan warna", clockSat, 0f..1f, "${(clockSat * 100).toInt()}%") { clockSat = it; sp.edit().putFloat("clockSat", it).apply() }
+                            GlassSlider("Terang", clockVal, .2f..1f, "${(clockVal * 100).toInt()}%") { clockVal = it; sp.edit().putFloat("clockVal", it).apply() }
+                        }
+                        GlassSlider("Glass (isi huruf)", clockGlass, 0f..1f, "${(clockGlass * 100).toInt()}%") { clockGlass = it; sp.edit().putFloat("clockGlass", it).apply() }
+                        GlassSlider("Outline", look.outline, 0f..8f, "%.1f".format(look.outline)) { clockOutline = it; sp.edit().putFloat("clockOutline", it).apply() }
+                        GlassChips("Warna outline", listOf("Sama dengan jam" to "jam", "Putih" to "putih", "Hitam" to "hitam"), clockOutlineName) { clockOutlineName = it; sp.edit().putString("clockOutlineColor", it).apply() }
                         GlassChips("Posisi awal", listOf("Atas" to "atas", "Tengah" to "tengah"), clockPos) { clockPos = it; sp.edit().putString("clockPos", it).apply() }
                         GlassSlider("Ukuran jam", clockSize.toFloat(), 56f..120f, "$clockSize") { clockSize = it.toInt(); sp.edit().putInt("clockSize", clockSize).apply() }
                         GlassAction("Tampilkan jam (reset posisi)") { clockDx = 0f; clockDy = 0f; clockZoom = 1f }
-                        if (clockStyle == "tinggi") androidx.compose.foundation.text.BasicTextField(
-                            clockText, { clockText = it.take(40); sp.edit().putString("clockText", clockText).apply() },
-                            singleLine = true,
-                            textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 15.sp),
-                            cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White.copy(.14f)).padding(12.dp),
-                            decorationBox = { field -> Box { if (clockText.isEmpty()) Text("Teks custom di bawah jam", color = Color.White.copy(.5f), fontSize = 15.sp); field() } },
-                        )
                         GlassSwitch("Jam 24 jam", h24) { h24 = it; sp.edit().putBoolean("h24", it).apply() }
                         GlassSwitch("Tampilkan tanggal", showDate) { showDate = it; sp.edit().putBoolean("showDate", it).apply() }
                     }
@@ -903,7 +1017,7 @@ private fun LockCover() {
                     }
                 }
             }
-        } }
+        }
         if (fx) UnlockFx(anim) { rv() }
     }
 }
@@ -948,7 +1062,7 @@ private fun EditChip(text: String, selected: Boolean, onClick: () -> Unit) {
 private fun BoxScope.GlassSheet(tab: String, onTab: (String) -> Unit, onDone: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(34.dp)
     Column(
-        Modifier.align(Alignment.BottomCenter).fillMaxWidth().imePadding().padding(10.dp).clip(shape)
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp).clip(shape)
             .background(Color.Black.copy(.30f))
             .background(Brush.verticalGradient(listOf(Color.White.copy(.22f), Color.White.copy(.07f))))
             .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(.6f), Color.White.copy(.06f))), shape)
@@ -1067,7 +1181,7 @@ private fun ChargingCard(level: Int, full: Boolean) {
             edge.lineTo(x, 0f)
             var y = 0f
             while (y <= h) {
-                edge.lineTo(x + 5.dp.toPx() * kotlin.math.sin((y / h * 6.2831855f * 1.5f + phase).toDouble()).toFloat(), y)
+                edge.lineTo(x + 5.dp.toPx() * kotlin.math.sin(y / h * 6.2831855f * 1.5f + phase), y)
                 y += 4f
             }
             edge.lineTo(0f, h)
@@ -1093,94 +1207,130 @@ private fun ChargingCard(level: Int, full: Boolean) {
     }
 }
 
-/** Efek saat layar kunci dibuka: gelombang air, awan, atau gelembung. p = 0..1 mengikuti geseran/pembukaan. */
+/** Gambar awan lembut sekali dibuat, lalu dipakai berulang (jauh lebih ringan daripada gradien per frame). */
+private fun cloudSprite(): androidx.compose.ui.graphics.ImageBitmap {
+    val bmp = android.graphics.Bitmap.createBitmap(320, 200, android.graphics.Bitmap.Config.ARGB_8888)
+    val c = android.graphics.Canvas(bmp)
+    val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    val puffs = listOf(
+        floatArrayOf(90f, 125f, 62f), floatArrayOf(150f, 90f, 78f), floatArrayOf(215f, 118f, 66f),
+        floatArrayOf(262f, 132f, 42f), floatArrayOf(55f, 140f, 40f),
+    )
+    for (q in puffs) {
+        p.shader = android.graphics.RadialGradient(
+            q[0], q[1], q[2], intArrayOf(0xF2FFFFFF.toInt(), 0x00FFFFFF), floatArrayOf(.55f, 1f), android.graphics.Shader.TileMode.CLAMP,
+        )
+        c.drawCircle(q[0], q[1], q[2], p)
+    }
+    return bmp.asImageBitmap()
+}
+
+/** Efek saat layar kunci dibuka: gelombang air, awan, atau gelembung. p = 0..1 mengikuti geseran; tm terus berputar agar gerakannya mengalir. */
 @Composable
 private fun UnlockFx(anim: String, p: () -> Float) {
+    val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "fx")
+    val tm by inf.animateFloat(
+        0f, 6.2831855f,
+        androidx.compose.animation.core.infiniteRepeatable(tween(2600, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "tm",
+    )
+    val sprite = remember { cloudSprite() }
     val bubbles = remember {
         val r = kotlin.random.Random(7)
-        List(16) { floatArrayOf(r.nextFloat(), r.nextFloat(), 10f + r.nextFloat() * 26f, .6f + r.nextFloat() * .8f) }
+        List(18) { floatArrayOf(r.nextFloat(), r.nextFloat() * 6.28f, 10f + r.nextFloat() * 26f, .6f + r.nextFloat() * .8f) }
     }
+    // x, y (pecahan layar), lebar dp, kecepatan, fase
     val clouds = remember {
         listOf(
-            floatArrayOf(.10f, .20f, 70f, 1f), floatArrayOf(.30f, .32f, 90f, 1.1f), floatArrayOf(.45f, .50f, 80f, .9f),
-            floatArrayOf(.70f, .28f, 85f, 1f), floatArrayOf(.90f, .45f, 75f, 1.2f), floatArrayOf(.20f, .62f, 95f, 1f),
-            floatArrayOf(.55f, .72f, 85f, 1.1f), floatArrayOf(.85f, .80f, 80f, .95f), floatArrayOf(.35f, .88f, 70f, 1f),
-            floatArrayOf(.60f, .15f, 60f, .9f),
+            floatArrayOf(.10f, .18f, 190f, 1.0f, 0.0f), floatArrayOf(.32f, .30f, 240f, 1.1f, 1.3f), floatArrayOf(.48f, .48f, 210f, .9f, 2.1f),
+            floatArrayOf(.72f, .26f, 230f, 1.0f, 3.0f), floatArrayOf(.90f, .44f, 200f, 1.2f, 4.2f), floatArrayOf(.18f, .62f, 250f, 1.0f, 5.0f),
+            floatArrayOf(.55f, .74f, 230f, 1.1f, .7f), floatArrayOf(.86f, .80f, 210f, .95f, 2.6f), floatArrayOf(.34f, .90f, 190f, 1.0f, 3.7f),
+            floatArrayOf(.62f, .12f, 170f, .9f, 1.9f),
         )
     }
     androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
         val t = p()
         if (t <= .001f) return@Canvas
         when (anim) {
-            "gelombang" -> drawWaterFx(t)
-            "awan" -> drawCloudFx(t, clouds)
-            "gelembung" -> drawBubbleFx(t, bubbles)
+            "gelombang" -> drawWaterFx(t, tm)
+            "awan" -> drawCloudFx(t, tm, sprite, clouds)
+            "gelembung" -> drawBubbleFx(t, tm, bubbles)
         }
     }
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawWaterFx(t: Float) {
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawWaterFx(t: Float, tm: Float) {
     val w = size.width
     val h = size.height
-    val env = 1f - ((t - .75f) / .25f).coerceIn(0f, 1f)
-    val amp = 26.dp.toPx()
-    fun surface(level: Float, phase: Float, alpha: Float, c1: Color, c2: Color) {
-        val path = androidx.compose.ui.graphics.Path()
-        path.moveTo(0f, h)
+    val env = 1f - ((t - .8f) / .2f).coerceIn(0f, 1f)
+    val level = h * (1f - t * 1.12f) + 30.dp.toPx()
+    fun layer(yOff: Float, amp: Float, freq: Float, speed: Float, alpha: Float, c1: Color, c2: Color, foam: Boolean) {
+        val top = level + yOff
+        val fill = androidx.compose.ui.graphics.Path()
+        val crest = androidx.compose.ui.graphics.Path()
+        fill.moveTo(0f, h)
         var x = 0f
-        while (x <= w + 12f) {
-            path.lineTo(x, level + amp * kotlin.math.sin(x / w * 2f * Math.PI.toFloat() * 1.6f + phase))
-            x += 12f
+        var first = true
+        while (x <= w + 8f) {
+            val y = top + amp * kotlin.math.sin(x / w * 6.2831855f * freq + tm * speed)
+            fill.lineTo(x, y)
+            if (first) { crest.moveTo(x, y); first = false } else crest.lineTo(x, y)
+            x += 8f
         }
-        path.lineTo(w, h)
-        path.close()
-        drawPath(path, Brush.verticalGradient(listOf(c1.copy(alpha = alpha * env), c2.copy(alpha = alpha * env)), startY = level - amp, endY = h))
+        fill.lineTo(w, h)
+        fill.close()
+        drawPath(fill, Brush.verticalGradient(listOf(c1.copy(alpha = alpha * env), c2.copy(alpha = alpha * env)), startY = top - amp, endY = h))
+        if (foam) drawPath(crest, Color.White.copy(alpha = .55f * env), style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
     }
-    val level = h * (1f - t * 1.15f) + amp
-    surface(level + 40.dp.toPx(), t * 9f + 2f, .55f, Color(0xFF7FD3FF), Color(0xFF1B6FD1))
-    surface(level, t * 11f, .65f, Color(0xFFB5E7FF), Color(0xFF2F8BE6))
+    layer(46.dp.toPx(), 20.dp.toPx(), 1.3f, -1f, .50f, Color(0xFF7FD3FF), Color(0xFF1B6FD1), false)
+    layer(22.dp.toPx(), 24.dp.toPx(), 1.7f, 1f, .58f, Color(0xFF9BDDFF), Color(0xFF1F78DA), false)
+    layer(0f, 28.dp.toPx(), 2.1f, -2f, .66f, Color(0xFFB5E7FF), Color(0xFF2F8BE6), true)
     for (i in 0..2) {
         val r = ((t * 1.3f) - i * .18f).coerceAtLeast(0f) * w
         if (r > 0f) drawCircle(
-            Color.White.copy(alpha = (1f - r / (w * 1.2f)).coerceIn(0f, 1f) * .45f * env), radius = r,
-            center = androidx.compose.ui.geometry.Offset(w / 2f, h * .92f), style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()),
+            Color.White.copy(alpha = (1f - r / (w * 1.2f)).coerceIn(0f, 1f) * .4f * env), radius = r,
+            center = Offset(w / 2f, h * .92f), style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()),
         )
     }
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCloudFx(t: Float, clouds: List<FloatArray>) {
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCloudFx(
+    t: Float, tm: Float, sprite: androidx.compose.ui.graphics.ImageBitmap, clouds: List<FloatArray>,
+) {
     val w = size.width
     val h = size.height
-    val a = minOf(1f, t * 4f) * (1f - ((t - .5f) / .5f).coerceIn(0f, 1f))
-    val open = ((t - .2f) / .8f).coerceIn(0f, 1f)
-    val puffs = listOf(-1.1f to .15f, -.5f to -.35f, .1f to -.5f, .7f to -.25f, 1.2f to .15f, 0f to .1f)
+    val fadeIn = (t * 5f).coerceIn(0f, 1f)
+    val fadeOut = 1f - ((t - .55f) / .45f).coerceIn(0f, 1f)
+    val a = fadeIn * fadeOut
+    val e = ((t - .15f) / .85f).coerceIn(0f, 1f)
+    val open = e * e * (3f - 2f * e) // terbelah dengan ease halus
     for (c in clouds) {
         val dir = if (c[0] < .5f) -1f else 1f
-        val cx = c[0] * w + dir * open * w * .9f * c[3]
-        val cy = c[1] * h - open * h * .08f
-        val r = c[2].dp.toPx()
-        for ((ox, oy) in puffs) {
-            val center = androidx.compose.ui.geometry.Offset(cx + ox * r, cy + oy * r)
-            drawCircle(
-                Brush.radialGradient(listOf(Color.White.copy(alpha = .95f * a), Color.White.copy(alpha = 0f)), center = center, radius = r * 1.15f),
-                radius = r * 1.15f, center = center,
-            )
-        }
+        val cw = c[2].dp.toPx()
+        val ch = cw * sprite.height / sprite.width
+        val cx = c[0] * w + dir * open * w * .95f * c[3] + kotlin.math.sin(tm + c[4]) * 10.dp.toPx()
+        val cy = c[1] * h - open * h * .06f + kotlin.math.sin(tm * 1f + c[4] * 1.7f) * 6.dp.toPx()
+        drawImage(
+            sprite,
+            dstOffset = androidx.compose.ui.unit.IntOffset((cx - cw / 2f).toInt(), (cy - ch / 2f).toInt()),
+            dstSize = androidx.compose.ui.unit.IntSize(cw.toInt(), ch.toInt()),
+            alpha = a,
+        )
     }
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBubbleFx(t: Float, bubbles: List<FloatArray>) {
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBubbleFx(t: Float, tm: Float, bubbles: List<FloatArray>) {
     val w = size.width
     val h = size.height
     val a = 1f - ((t - .7f) / .3f).coerceIn(0f, 1f)
     for (q in bubbles) {
         val r = q[2].dp.toPx()
         val y = h + r - (t * 1.25f * q[3]) * (h + 2f * r)
-        val x = q[0] * w + kotlin.math.sin(t * 6f + q[1] * 6.28f) * 14.dp.toPx()
-        val c = androidx.compose.ui.geometry.Offset(x, y)
+        val x = q[0] * w + kotlin.math.sin(tm + q[1]) * 14.dp.toPx()
+        val c = Offset(x, y)
         drawCircle(Color.White.copy(alpha = .12f * a), radius = r, center = c)
         drawCircle(Color.White.copy(alpha = .6f * a), radius = r, center = c, style = androidx.compose.ui.graphics.drawscope.Stroke(1.5f.dp.toPx()))
-        drawCircle(Color.White.copy(alpha = .75f * a), radius = r * .18f, center = androidx.compose.ui.geometry.Offset(x - r * .35f, y - r * .35f))
+        drawCircle(Color.White.copy(alpha = .75f * a), radius = r * .18f, center = Offset(x - r * .35f, y - r * .35f))
     }
 }
 

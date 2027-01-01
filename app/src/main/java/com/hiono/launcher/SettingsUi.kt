@@ -81,7 +81,7 @@ private val Palette = listOf(
 fun SettingsScreen(
     visible: Boolean, cfg: Cfg, tick: Int, popupDark: Boolean, onPopupDark: (Boolean) -> Unit,
     onCfg: (Cfg) -> Unit, onBgPicked: () -> Unit, onClearBg: () -> Unit,
-    onResetDock: () -> Unit,
+    onResetOrder: () -> Unit, onResetDock: () -> Unit,
     hidden: List<AppInfo>, onUnhide: (AppInfo) -> Unit, onFontPicked: () -> Unit, onClearFont: () -> Unit,
     onClose: () -> Unit, widgets: WidgetController? = null,
 ) {
@@ -312,6 +312,7 @@ fun SettingsScreen(
                 }
                 if (cat == "Susunan") {
                 Section("Susunan") {
+                    ActionRow("Atur ulang susunan ikon", "Kembali urut abjad") { onResetOrder() }
                     ActionRow("Atur ulang dock", "Kembali ke bawaan") { onResetDock() }
                 }
                 }
