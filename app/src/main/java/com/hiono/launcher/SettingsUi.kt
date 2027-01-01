@@ -312,7 +312,6 @@ fun SettingsScreen(
                 }
                 if (cat == "Susunan") {
                 Section("Susunan") {
-                    ActionRow("Atur ulang susunan ikon", "Kembali urut abjad") { onResetOrder() }
                     ActionRow("Atur ulang dock", "Kembali ke bawaan") { onResetDock() }
                 }
                 }
